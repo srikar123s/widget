@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_SETTINGS = "com.srikar.screenlock.ACTION_SETTINGS"
+        const val ACTION_PIN_WIDGET = "com.srikar.screenlock.ACTION_PIN_WIDGET"
         const val EXTRA_OPEN_SETTINGS = "com.srikar.screenlock.EXTRA_OPEN_SETTINGS"
     }
 }

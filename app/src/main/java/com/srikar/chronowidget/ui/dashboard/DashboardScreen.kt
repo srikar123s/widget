@@ -570,14 +570,14 @@ fun DashboardScreen(
                     if (!isStandaloneScreenLockInstalled) {
                         Button(
                             onClick = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        data = Uri.parse("market://details?id=com.srikar.screenlock")
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Could not open Play Store: ${e.message}", Toast.LENGTH_SHORT).show()
+                                val installedNow = checkStandaloneScreenLockInstalled(context)
+                                isStandaloneScreenLockInstalled = installedNow
+                                val message = if (installedNow) {
+                                    "Screen Lock detected!"
+                                } else {
+                                    "Install standalone screenlock-functional-release.apk first."
                                 }
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
@@ -585,7 +585,7 @@ fun DashboardScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Install Screen Lock App", fontWeight = FontWeight.SemiBold)
+                            Text("Check Screen Lock APK", fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         Row(
@@ -662,7 +662,7 @@ fun DashboardScreen(
                     InstructionStep(number = "1", text = "Return to your phone's home screen.")
                     InstructionStep(number = "2", text = "Touch and hold an empty space on the home screen.")
                     InstructionStep(number = "3", text = "Tap 'Widgets' from the launcher menu.")
-                    InstructionStep(number = "4", text = "Choose 'ChronoWidget (4×2)' for Clock/Weather or 'Screen Lock (1×1)' for 1-tap lock.")
+                    InstructionStep(number = "4", text = "Choose 'ChronoWidget (Native Fast 4×2)' or 'ChronoWidget (Compose Glance 4×2)' for Clock & Weather.")
                     InstructionStep(number = "5", text = "Drag your preferred widget to your home screen.")
 
                     Spacer(modifier = Modifier.height(8.dp))

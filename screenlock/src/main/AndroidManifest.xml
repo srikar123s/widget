@@ -23,6 +23,7 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="com.srikar.screenlock.ACTION_SETTINGS" />
+                <action android:name="com.srikar.screenlock.ACTION_PIN_WIDGET" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 

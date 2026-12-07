@@ -10,6 +10,9 @@
 
     <!-- Package visibility declarations for Android 11+ (API 30+) -->
     <queries>
+        <!-- Standalone Screen Lock App -->
+        <package android:name="com.srikar.screenlock" />
+
         <!-- Xiaomi Weather App -->
         <package android:name="com.miui.weather2" />
 

@@ -1,6 +1,10 @@
 package com.srikar.screenlock
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -12,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -22,6 +27,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,7 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.srikar.screenlock.widget.ScreenLockWidgetProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ServiceStatus {
@@ -44,79 +53,25 @@ enum class ServiceStatus {
 class MainActivity : ComponentActivity() {
 
     private val serviceStatusState = mutableStateOf(ServiceStatus.ACTIVATION_REQUIRED)
+    private val batteryUnrestrictedState = mutableStateOf(false)
     private val diagnosticsState = mutableStateOf<List<String>>(emptyList())
     private var uiRendered = false
+    private var coldStartJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashDiagnostics.init(applicationContext)
         CrashDiagnostics.logEvent(applicationContext, "MAIN_ACTIVITY_ON_CREATE (action=${intent?.action})")
 
-        refreshStatus()
-
-        val isExplicitSettings = intent?.action == ACTION_SETTINGS ||
-                intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true
-
-        if (!isExplicitSettings && ScreenLockAccessibilityService.isServiceEnabledInSettings(this)) {
-            // Priority 1: Service already bound and running
-            if (ScreenLockAccessibilityService.isServiceRunning()) {
-                val locked = ScreenLockAccessibilityService.lockScreen(this)
-                if (locked) {
-                    finishAndRemoveTask()
-                    return
-                }
-            }
-
-            // Priority 2: Process cold-started. Await async binding handshake
-            lifecycleScope.launch {
-                CrashDiagnostics.logEvent(applicationContext, "COLD_START_AWAITING_SERVICE_BINDING...")
-                val connected = ScreenLockAccessibilityService.awaitConnection(timeoutMs = 400L)
-                if (connected) {
-                    val locked = ScreenLockAccessibilityService.lockScreen(this@MainActivity)
-                    if (locked) {
-                        finishAndRemoveTask()
-                        return@launch
-                    }
-                }
-                CrashDiagnostics.logEvent(applicationContext, "COLD_START_TIMEOUT: service halted or uninitialized")
-                renderSetupUi()
-            }
-            return
-        }
-
-        renderSetupUi()
+        handleLaunchIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         CrashDiagnostics.logEvent(applicationContext, "MAIN_ACTIVITY_ON_NEW_INTENT (action=${intent.action})")
-        refreshStatus()
 
-        val isExplicitSettings = intent.action == ACTION_SETTINGS ||
-                intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)
-
-        if (!isExplicitSettings && ScreenLockAccessibilityService.isServiceEnabledInSettings(this)) {
-            if (ScreenLockAccessibilityService.isServiceRunning()) {
-                val locked = ScreenLockAccessibilityService.lockScreen(this)
-                if (locked) {
-                    finishAndRemoveTask()
-                    return
-                }
-            }
-
-            lifecycleScope.launch {
-                val connected = ScreenLockAccessibilityService.awaitConnection(timeoutMs = 400L)
-                if (connected) {
-                    val locked = ScreenLockAccessibilityService.lockScreen(this@MainActivity)
-                    if (locked) {
-                        finishAndRemoveTask()
-                    }
-                } else {
-                    refreshStatus()
-                }
-            }
-        }
+        handleLaunchIntent(intent)
     }
 
     override fun onResume() {
@@ -124,17 +79,124 @@ class MainActivity : ComponentActivity() {
         refreshStatus()
     }
 
+    override fun onDestroy() {
+        coldStartJob?.cancel()
+        super.onDestroy()
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent?) {
+        coldStartJob?.cancel()
+        refreshStatus()
+
+        val action = launchIntent?.action
+        val isPinWidget = action == ACTION_PIN_WIDGET
+        val isExplicitSettings = action == ACTION_SETTINGS ||
+                launchIntent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true
+
+        if (isPinWidget) {
+            renderSetupUi()
+            requestPinLockWidget()
+            return
+        }
+
+        if (isExplicitSettings) {
+            renderSetupUi()
+            return
+        }
+
+        // Priority 1: Accessibility service is already bound and live -> lock immediately without UI flash
+        if (ScreenLockAccessibilityService.isServiceRunning()) {
+            if (ScreenLockAccessibilityService.lockScreen(this)) {
+                finishSilently()
+                return
+            }
+        }
+
+        // Priority 2: Service is active in system AccessibilityManager, wait briefly for binder handshake
+        val enabledInSettings = ScreenLockAccessibilityService.isServiceEnabledInSettings(this)
+        val activeInSystem = ScreenLockAccessibilityService.isServiceActiveInSystem(this)
+
+        if (enabledInSettings && activeInSystem) {
+            coldStartJob = lifecycleScope.launch {
+                CrashDiagnostics.logEvent(applicationContext, "COLD_START_AWAITING_SERVICE_BINDING...")
+                val connected = ScreenLockAccessibilityService.awaitConnection(timeoutMs = 450L)
+                if (connected && ScreenLockAccessibilityService.lockScreen(this@MainActivity)) {
+                    finishSilently()
+                    return@launch
+                }
+                CrashDiagnostics.logEvent(
+                    applicationContext,
+                    "COLD_START_TIMEOUT: displaying setup/recovery UI"
+                )
+                renderSetupUi()
+            }
+            return
+        }
+
+        // Service is either disabled or halted/malfunctioning in system_server: show UI immediately
+        if (enabledInSettings && !activeInSystem) {
+            CrashDiagnostics.logEvent(
+                applicationContext,
+                "SERVICE_HALTED_IN_SYSTEM: Settings enabled but AccessibilityManager not bound"
+            )
+        }
+        renderSetupUi()
+    }
+
+    private fun finishSilently() {
+        // Use finish() without force-removing the task so HyperOS does not treat
+        // lock as task removal and users can preserve their Recents padlock lock.
+        finish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
     private fun refreshStatus() {
         val isRunning = ScreenLockAccessibilityService.isServiceRunning()
         val isEnabledInSettings = ScreenLockAccessibilityService.isServiceEnabledInSettings(this)
+        val isActiveInSystem = ScreenLockAccessibilityService.isServiceActiveInSystem(this)
 
         serviceStatusState.value = when {
             isRunning -> ServiceStatus.READY
-            isEnabledInSettings -> ServiceStatus.HALTED_MALFUNCTIONING
+            isEnabledInSettings || isActiveInSystem -> ServiceStatus.HALTED_MALFUNCTIONING
             else -> ServiceStatus.ACTIVATION_REQUIRED
         }
 
+        batteryUnrestrictedState.value = ScreenLockAccessibilityService.isIgnoringBatteryOptimizations(this)
         diagnosticsState.value = CrashDiagnostics.getRecentEvents()
+    }
+
+    private fun requestPinLockWidget() {
+        try {
+            val appWidgetManager = AppWidgetManager.getInstance(this)
+            if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
+                val provider = ComponentName(this, ScreenLockWidgetProvider::class.java)
+                val requested = appWidgetManager.requestPinAppWidget(provider, null, null)
+                if (!requested) {
+                    Toast.makeText(
+                        this,
+                        "Long-press Home screen > Widgets > Screen Lock to place the 1×1 widget.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } else {
+                Toast.makeText(
+                    this,
+                    "Pinning unsupported by launcher. Add manually via Home screen > Widgets > Screen Lock.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } catch (t: Throwable) {
+            Toast.makeText(
+                this,
+                "Add via Home screen > Widgets > Screen Lock.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun renderSetupUi() {
@@ -143,6 +205,19 @@ class MainActivity : ComponentActivity() {
             return
         }
         uiRendered = true
+
+        try {
+            window.setBackgroundDrawable(ColorDrawable(0xFF121216.toInt()))
+            @Suppress("DEPRECATION")
+            window.statusBarColor = 0xFF1E1E24.toInt()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = 0xFF121216.toInt()
+            WindowCompat.getInsetsController(window, window.decorView)?.apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        } catch (_: Throwable) {
+        }
 
         setContent {
             MaterialTheme(
@@ -160,6 +235,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     ScreenLockSetupScreen(
                         status = serviceStatusState.value,
+                        isBatteryUnrestricted = batteryUnrestrictedState.value,
                         recentEvents = diagnosticsState.value,
                         onEnableA11yClick = {
                             ScreenLockAccessibilityService.openAccessibilitySettings(this)
@@ -169,6 +245,12 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenAppInfoClick = {
                             ScreenLockAccessibilityService.openAppInfoSettings(this)
+                        },
+                        onOpenBatterySettingsClick = {
+                            ScreenLockAccessibilityService.openBatteryOptimizationSettings(this)
+                        },
+                        onPinWidgetClick = {
+                            requestPinLockWidget()
                         },
                         onTestLockClick = {
                             val success = ScreenLockAccessibilityService.lockScreen(this)
@@ -196,6 +278,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_SETTINGS = "com.srikar.screenlock.ACTION_SETTINGS"
+        const val ACTION_PIN_WIDGET = "com.srikar.screenlock.ACTION_PIN_WIDGET"
         const val EXTRA_OPEN_SETTINGS = "com.srikar.screenlock.EXTRA_OPEN_SETTINGS"
     }
 }
@@ -204,10 +287,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ScreenLockSetupScreen(
     status: ServiceStatus,
+    isBatteryUnrestricted: Boolean,
     recentEvents: List<String>,
     onEnableA11yClick: () -> Unit,
     onRestartA11yClick: () -> Unit,
     onOpenAppInfoClick: () -> Unit,
+    onOpenBatterySettingsClick: () -> Unit,
+    onPinWidgetClick: () -> Unit,
     onTestLockClick: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onClearDiagnostics: () -> Unit
@@ -230,10 +316,9 @@ fun ScreenLockSetupScreen(
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header icon
             Box(
                 modifier = Modifier
-                    .size(76.dp)
+                    .size(72.dp)
                     .background(Color(0xFF242630), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -241,7 +326,7 @@ fun ScreenLockSetupScreen(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
                     tint = Color(0xFF808080),
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(42.dp)
                 )
             }
 
@@ -255,7 +340,7 @@ fun ScreenLockSetupScreen(
             )
 
             Text(
-                text = "Fingerprint-Compatible 1-Tap Lock for POCO / HyperOS",
+                text = "Fingerprint, Face & PIN/Pattern Compatible Lock",
                 fontSize = 12.sp,
                 color = Color(0xFFAAAAAA),
                 textAlign = TextAlign.Center
@@ -263,7 +348,7 @@ fun ScreenLockSetupScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Dynamic Status Card based on current ServiceStatus
+            // Dynamic Status Card
             when (status) {
                 ServiceStatus.READY -> {
                     Card(
@@ -291,7 +376,7 @@ fun ScreenLockSetupScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Service is active in memory. Tapping the dock icon locks the phone instantly with fingerprint unlock preserved.",
+                                    text = "Service is bound. Tapping the dock icon locks instantly with fingerprint, face unlock, and normal PIN/pattern preserved.",
                                     color = Color(0xFFCCCCCC),
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp
@@ -300,7 +385,7 @@ fun ScreenLockSetupScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Button(
                         onClick = onTestLockClick,
@@ -340,9 +425,8 @@ fun ScreenLockSetupScreen(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "HyperOS put the background service to sleep during idle. Android reports this in Settings as:\n" +
-                                        "\"This service is malfunctioning\".\n\n" +
-                                        "To restore it immediately: tap below, toggle Screen Lock OFF and then back ON.",
+                                text = "Android/HyperOS terminated the background service and flagged it as \"malfunctioning\" (mCrashedServices).\n\n" +
+                                        "Because Android blocks automatic rebinding once flagged, you must cycle the switch OFF then back ON in Accessibility settings.",
                                 color = Color(0xFFFFCDD2),
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
@@ -362,12 +446,11 @@ fun ScreenLockSetupScreen(
                     ) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Restart Service in Settings", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("Restart Service in Accessibility", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // How to reset instructions
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF231E20)),
@@ -375,17 +458,17 @@ fun ScreenLockSetupScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
-                                text = "Quick 3-Step Reset Guide:",
+                                text = "Quick Reset Guide:",
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFFB74D),
                                 fontSize = 13.sp
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "1. Tap 'Restart Service in Settings' above.\n" +
-                                        "2. In Downloaded Apps, tap Screen Lock and turn the switch OFF.\n" +
-                                        "3. Turn the switch back ON (wait for HyperOS 10s countdown).\n" +
-                                        "4. Return to Screen Lock — status will turn green!",
+                                text = "1. Tap 'Restart Service in Accessibility' above.\n" +
+                                        "2. Open Downloaded Apps > Screen Lock and toggle OFF.\n" +
+                                        "3. Wait 2 seconds, toggle ON (accept HyperOS countdown).\n" +
+                                        "4. If greyed out/restricted: Open App Info > tap ⋮ (top-right) > 'Allow restricted settings'.",
                                 fontSize = 12.sp,
                                 color = Color(0xFFE0E0E0),
                                 lineHeight = 18.sp
@@ -420,7 +503,7 @@ fun ScreenLockSetupScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Accessibility permission is required so the app can trigger the system power button lock action.",
+                                    text = "Enable Screen Lock in Accessibility settings so it can lock the screen using the system power action (retains face & fingerprint).",
                                     color = Color(0xFFCCCCCC),
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp
@@ -429,7 +512,7 @@ fun ScreenLockSetupScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Button(
                         onClick = onEnableA11yClick,
@@ -454,59 +537,106 @@ fun ScreenLockSetupScreen(
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("If greyed out: Open App Info", fontSize = 13.sp)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // HyperOS Long-Term Stability Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E222D)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = null,
-                            tint = Color(0xFF64B5F6),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "POCO HyperOS Long-Term Stability",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 14.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "To prevent HyperOS from terminating the service during overnight sleep or long idle periods:\n\n" +
-                                "1. Battery Saver: Open App Info > Battery Saver > select 'No restrictions'.\n" +
-                                "2. Autostart: Open App Info > toggle 'Autostart' to ON.\n" +
-                                "3. Lock in Recents: Open Recent Apps overview, press and hold Screen Lock, and tap the Padlock icon so it is never cleared from RAM.",
-                        fontSize = 12.sp,
-                        color = Color(0xFFCFD8DC),
-                        lineHeight = 17.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onOpenAppInfoClick,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("Open App Info to Apply Settings", fontSize = 12.sp)
+                        Text("Restricted Setting? Allow in App Info (⋮)", fontSize = 13.sp)
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Quick Access Methods Card (Dock, 1x1 Widget, Quick Settings Tile)
+            // HyperOS Stability & Battery Optimization Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E222D)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = Color(0xFF64B5F6),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "HyperOS Stability Protection",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isBatteryUnrestricted) Color(0xFF1B5E20) else Color(0xFF4E342E)
+                        ) {
+                            Text(
+                                text = if (isBatteryUnrestricted) "Unrestricted" else "Battery Restricted",
+                                color = if (isBatteryUnrestricted) Color(0xFFA5D6A7) else Color(0xFFFFCC80),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Prevent HyperOS from killing Screen Lock during sleep:\n" +
+                                "1. Battery Saver: Set to 'No restrictions' / 'Unrestricted'.\n" +
+                                "2. Autostart: Toggle 'Autostart' ON in App Info.\n" +
+                                "3. Lock in Recents: Open Recents, press and hold Screen Lock, and tap the Padlock icon.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFCFD8DC),
+                        lineHeight = 17.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenBatterySettingsClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.BatteryChargingFull,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Battery Saver", fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenAppInfoClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("App Info", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Quick Access Methods Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E242B)),
@@ -514,20 +644,35 @@ fun ScreenLockSetupScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "3 Ways to Lock Your Screen",
+                        text = "3 Ways to Lock + Face/Fingerprint Unlock",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         fontSize = 14.sp
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "• Launcher Dock: Drag the Screen Lock icon into your bottom dock for 1-tap lock.\n" +
-                                "• 1×1 Widget: Pinch home screen > Widgets > Screen Lock for a transparent widget.\n" +
-                                "• Control Center Tile: Pull down quick settings > Edit > drag 'Screen Lock' into your active tiles.",
+                        text = "• Launcher Dock: Drag Screen Lock to the bottom dock for zero-flash 1-tap lock.\n" +
+                                "• 1×1 Transparent Widget: Pin to home screen below (no icon background).\n" +
+                                "• Control Center Tile: Edit quick settings and drag 'Screen Lock' tile.\n\n" +
+                                "Note: Uses Android's official GLOBAL_ACTION_LOCK_SCREEN — Face Unlock, Fingerprint, and PIN/Pattern all stay enabled.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
-                        lineHeight = 18.sp
+                        lineHeight = 17.sp
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onPinWidgetClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Widgets,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Pin 1×1 Widget to Home Screen", fontSize = 12.sp)
+                    }
                 }
             }
 

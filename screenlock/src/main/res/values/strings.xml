@@ -10,8 +10,8 @@
     <string name="shortcut_settings_short_label">Settings</string>
     <string name="shortcut_settings_long_label">Screen Lock Settings</string>
 
-    <string name="shortcut_widget_short_label">Add Widget</string>
-    <string name="shortcut_widget_long_label">Add 1×1 Screen Lock Widget</string>
+    <string name="shortcut_widget_short_label">Pin Widget</string>
+    <string name="shortcut_widget_long_label">Pin 1×1 Screen Lock Widget</string>
 
     <string name="status_ready">Screen Lock is Ready</string>
     <string name="status_setup_needed">Setup Required</string>

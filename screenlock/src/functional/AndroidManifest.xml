@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application>
+
+        <!-- Zero-flash translucent theme for functional MainActivity; turns solid when Setup UI opens -->
+        <activity
+            android:name=".MainActivity"
+            android:theme="@style/Theme.ScreenLockTransparent"
+            tools:replace="android:theme" />
+
+        <!-- Dedicated Settings Entry launched from Android Accessibility Info gear icon -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.ScreenLockTransparent" />
 
         <!-- Official Accessibility Service for GLOBAL_ACTION_LOCK_SCREEN (Functional Variant) -->
         <service
@@ -25,12 +39,16 @@
             android:label="@string/screen_lock_widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.srikar.screenlock.ACTION_LOCK_SCREEN" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/screen_lock_widget_info" />
         </receiver>
+
+        <!-- Non-exported private receiver handling widget click PendingIntents securely -->
+        <receiver
+            android:name=".widget.ScreenLockActionReceiver"
+            android:exported="false" />
 
         <!-- Quick Settings Control Center Tile for 1-tap lock -->
         <service
@@ -47,4 +65,3 @@
     </application>
 
 </manifest>
-

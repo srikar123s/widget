@@ -19,9 +19,8 @@
         android:shortcutShortLabel="@string/shortcut_widget_short_label"
         android:shortcutLongLabel="@string/shortcut_widget_long_label">
         <intent
-            android:action="android.appwidget.action.APPWIDGET_UPDATE"
+            android:action="com.srikar.screenlock.ACTION_PIN_WIDGET"
             android:targetPackage="com.srikar.screenlock"
-            android:targetClass="com.srikar.screenlock.widget.ScreenLockWidgetProvider" />
+            android:targetClass="com.srikar.screenlock.MainActivity" />
     </shortcut>
 </shortcuts>
-

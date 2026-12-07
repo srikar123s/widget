@@ -3,7 +3,9 @@
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
+    android:packageNames="com.srikar.screenlock"
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="false"
     android:notificationTimeout="1000"
+    android:settingsActivity="com.srikar.screenlock.SettingsActivity"
     android:description="@string/accessibility_service_description" />
