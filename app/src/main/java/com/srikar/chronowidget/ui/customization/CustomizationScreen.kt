@@ -1,8 +1,7 @@
 package com.srikar.chronowidget.ui.customization
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,6 +18,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,20 +41,22 @@ import com.srikar.chronowidget.location.LocationHelper
 import com.srikar.chronowidget.ui.preview.WidgetLivePreview
 import com.srikar.chronowidget.weather.WeatherData
 import com.srikar.chronowidget.weather.WeatherWorker
+import com.srikar.chronowidget.widget.WidgetExtrasHelper
 import com.srikar.chronowidget.widget.WidgetUpdater
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 
 enum class ElementTarget(val displayName: String) {
-    TIME_DIGITS("Time Digits"),
+    TIME_DIGITS("Time"),
     AM_PM("AM/PM"),
     WEEKDAY("Weekday"),
-    DATE_DAY("Date Number"),
-    MONTH_YEAR("Month & Year"),
-    WEATHER_ICON("Weather Icon"),
-    TEMPERATURE("Temperature"),
+    DATE_DAY("Day"),
+    MONTH_YEAR("Month/Yr"),
+    WEATHER_ICON("Icon"),
+    TEMPERATURE("Temp"),
     CONDITION("Condition"),
-    CITY("Current City")
+    CITY("City")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,14 +72,12 @@ fun CustomizationScreen(
 
     var draftPrefs by remember { mutableStateOf(initialPrefs) }
     var selectedTab by remember { mutableStateOf(0) }
-    val tabTitles = listOf("Colours", "Presets", "Typography", "Sizes", "Layout", "Time & Date", "Weather")
+    val tabTitles = listOf("Display", "Style", "Text & Size", "Behavior")
 
-    // State for user presets
     var userPresets by remember {
         mutableStateOf(ColorPalettes.deserializePresets(draftPrefs.customPresetsJson))
     }
 
-    // Dialog state for Save/Rename preset
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
     var editingPresetId by remember { mutableStateOf<String?>(null) }
@@ -92,8 +91,7 @@ fun CustomizationScreen(
             .toMutableList()
         currentList.remove(sanitized)
         currentList.add(0, sanitized)
-        val updatedCsv = currentList.take(8).joinToString(",")
-        draftPrefs = draftPrefs.copy(recentColorsCsv = updatedCsv)
+        draftPrefs = draftPrefs.copy(recentColorsCsv = currentList.take(8).joinToString(","))
     }
 
     fun applyPreset(preset: UserPreset) {
@@ -117,7 +115,7 @@ fun CustomizationScreen(
             isItalic = preset.isItalic,
             backgroundOpacity = preset.bgOpacity
         )
-        Toast.makeText(context, "Applied '${preset.name}' theme", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Applied '${preset.name}'", Toast.LENGTH_SHORT).show()
     }
 
     Scaffold(
@@ -125,7 +123,7 @@ fun CustomizationScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Widget Appearance Editor",
+                        text = "Customize Widget",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         fontSize = 18.sp
@@ -141,63 +139,57 @@ fun CustomizationScreen(
                     }
                 },
                 actions = {
-                    IconButton(
+                    TextButton(
                         onClick = {
                             draftPrefs = WidgetPreferences()
-                            Toast.makeText(context, "Reset all settings to defaults", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Reset to defaults", Toast.LENGTH_SHORT).show()
                         }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Reset Defaults",
-                            tint = Color(0xFF94A3B8)
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Reset", color = Color(0xFF94A3B8), fontSize = 12.sp)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF0E1117)
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E1117))
             )
         },
         bottomBar = {
             Surface(
                 color = Color(0xFF11141C),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1F2937))
+                border = BorderStroke(1.dp, Color(0xFF1F2937))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Button(
                         onClick = {
                             coroutineScope.launch {
-                                // Sync user presets into preferences
                                 val updatedPrefs = draftPrefs.copy(
                                     customPresetsJson = ColorPalettes.serializePresets(userPresets)
                                 )
                                 preferencesManager.updatePreferences(updatedPrefs)
                                 WeatherWorker.schedulePeriodicWork(context, updatedPrefs.weatherRefreshIntervalMinutes)
                                 WidgetUpdater.updateAllWidgets(context)
-                                Toast.makeText(context, "Settings saved and widget updated!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Saved & applied to widget!", Toast.LENGTH_SHORT).show()
                                 onBack()
                             }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0284C7)
-                        ),
+                            .height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.Check, contentDescription = null)
+                        Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Save & Apply to Widget",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Save & Apply to Widget", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -209,27 +201,27 @@ fun CustomizationScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // STICKY TOP PREVIEW (Updates dynamically in real-time)
+            // Compact Sticky Live Preview
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF0E1117))
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 WidgetLivePreview(
                     prefs = draftPrefs,
                     weather = weather,
                     enableInteractions = false,
-                    showWallpaperPicker = true
+                    showWallpaperPicker = true,
+                    compact = true
                 )
             }
 
-            // SECTION TABS
-            ScrollableTabRow(
+            // 4 Clean Tabs
+            TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color(0xFF11141C),
                 contentColor = Color(0xFF38BDF8),
-                edgePadding = 14.dp,
                 divider = {}
             ) {
                 tabTitles.forEachIndexed { index, title ->
@@ -241,32 +233,31 @@ fun CustomizationScreen(
                                 text = title,
                                 fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selectedTab == index) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                maxLines = 1
                             )
                         }
                     )
                 }
             }
 
-            // TAB CONTENT
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(14.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (selectedTab) {
-                    0 -> ColoursTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it },
-                        onColorSelected = { hex -> addRecentColor(hex) }
-                    )
-                    1 -> PresetsTabContent(
+                    0 -> DisplayTabContent(prefs = draftPrefs, onUpdate = { draftPrefs = it })
+                    1 -> StyleTabContent(
                         prefs = draftPrefs,
                         userPresets = userPresets,
+                        onUpdate = { draftPrefs = it },
+                        onColorSelected = { addRecentColor(it) },
                         onApplyPreset = { applyPreset(it) },
                         onSaveNewPreset = {
-                            presetNameInput = "My Custom Theme"
+                            presetNameInput = "My Theme"
                             editingPresetId = null
                             showSavePresetDialog = true
                         },
@@ -275,77 +266,47 @@ fun CustomizationScreen(
                             editingPresetId = preset.id
                             showSavePresetDialog = true
                         },
-                        onDeletePreset = { presetId ->
-                            userPresets = userPresets.filter { it.id != presetId }
-                            draftPrefs = draftPrefs.copy(
-                                customPresetsJson = ColorPalettes.serializePresets(userPresets)
-                            )
-                            Toast.makeText(context, "Preset deleted", Toast.LENGTH_SHORT).show()
+                        onDeletePreset = { id ->
+                            userPresets = userPresets.filter { it.id != id }
+                            draftPrefs = draftPrefs.copy(customPresetsJson = ColorPalettes.serializePresets(userPresets))
+                            Toast.makeText(context, "Theme deleted", Toast.LENGTH_SHORT).show()
                         }
                     )
-                    2 -> TypographyTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it },
-                        onColorSelected = { hex -> addRecentColor(hex) }
-                    )
-                    3 -> SizesTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it }
-                    )
-                    4 -> LayoutTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it }
-                    )
-                    5 -> TimeAndDateTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it }
-                    )
-                    6 -> WeatherAndActionsTabContent(
-                        prefs = draftPrefs,
-                        onUpdate = { draftPrefs = it }
-                    )
+                    2 -> TextAndSizeTabContent(prefs = draftPrefs, onUpdate = { draftPrefs = it })
+                    3 -> BehaviorTabContent(prefs = draftPrefs, onUpdate = { draftPrefs = it })
                 }
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 
-    // Save/Rename Preset Dialog
     if (showSavePresetDialog) {
         AlertDialog(
             onDismissRequest = { showSavePresetDialog = false },
             title = {
                 Text(
-                    text = if (editingPresetId == null) "Save Custom Theme Preset" else "Rename Preset",
+                    text = if (editingPresetId == null) "Save Custom Theme" else "Rename Theme",
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Column {
-                    Text(
-                        text = "Enter a name for this colour and typography combination:",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 13.sp
+                OutlinedTextField(
+                    value = presetNameInput,
+                    onValueChange = { presetNameInput = it },
+                    label = { Text("Theme Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = presetNameInput,
-                        onValueChange = { presetNameInput = it },
-                        label = { Text("Preset Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        )
-                    )
-                }
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val name = presetNameInput.trim().ifEmpty { "My Preset" }
+                        val name = presetNameInput.trim().ifEmpty { "My Theme" }
                         if (editingPresetId == null) {
                             val newPreset = UserPreset(
                                 id = UUID.randomUUID().toString(),
@@ -370,21 +331,13 @@ fun CustomizationScreen(
                                 isBuiltIn = false
                             )
                             userPresets = userPresets + newPreset
-                            draftPrefs = draftPrefs.copy(
-                                presetName = name,
-                                customPresetsJson = ColorPalettes.serializePresets(userPresets)
-                            )
-                            Toast.makeText(context, "Preset '$name' saved!", Toast.LENGTH_SHORT).show()
                         } else {
-                            userPresets = userPresets.map {
-                                if (it.id == editingPresetId) it.copy(name = name) else it
-                            }
-                            draftPrefs = draftPrefs.copy(
-                                presetName = name,
-                                customPresetsJson = ColorPalettes.serializePresets(userPresets)
-                            )
-                            Toast.makeText(context, "Preset renamed to '$name'", Toast.LENGTH_SHORT).show()
+                            userPresets = userPresets.map { if (it.id == editingPresetId) it.copy(name = name) else it }
                         }
+                        draftPrefs = draftPrefs.copy(
+                            presetName = name,
+                            customPresetsJson = ColorPalettes.serializePresets(userPresets)
+                        )
                         showSavePresetDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
@@ -403,17 +356,200 @@ fun CustomizationScreen(
 }
 
 // =======================================================================
-// 1. COLOURS TAB CONTENT (Independent element colours + 5 palettes + Hex)
+// TAB 1: DISPLAY (What shows on the widget + Layout + Formats)
+// =======================================================================
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DisplayTabContent(
+    prefs: WidgetPreferences,
+    onUpdate: (WidgetPreferences) -> Unit
+) {
+    var showAdvancedFormats by remember { mutableStateOf(false) }
+
+    // 1. Layout & Alignment Card
+    SectionCard(title = "Layout & Alignment") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TogglePill("Stacked", prefs.widgetLayoutStyle.equals("STACKED", true)) {
+                onUpdate(prefs.copy(widgetLayoutStyle = "STACKED"))
+            }
+            TogglePill("Split (2-Column)", prefs.widgetLayoutStyle.equals("SPLIT", true)) {
+                onUpdate(prefs.copy(widgetLayoutStyle = "SPLIT"))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Alignment", color = Color(0xFF94A3B8), fontSize = 11.sp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            listOf("LEFT" to "Left", "CENTER" to "Centre", "RIGHT" to "Right").forEach { (k, label) ->
+                TogglePill(label, prefs.horizontalAlignment.equals(k, true)) {
+                    onUpdate(prefs.copy(horizontalAlignment = k))
+                }
+            }
+            listOf("TOP" to "Top", "CENTER" to "Mid", "BOTTOM" to "Bottom").forEach { (k, label) ->
+                TogglePill(label, prefs.verticalAlignment.equals(k, true)) {
+                    onUpdate(prefs.copy(verticalAlignment = k))
+                }
+            }
+        }
+    }
+
+    // 2. Clock & Date Card
+    SectionCard(title = "Clock & Date") {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TogglePill("Time", prefs.showTime) { onUpdate(prefs.copy(showTime = !prefs.showTime)) }
+            TogglePill("24-Hour", prefs.is24Hour) { onUpdate(prefs.copy(is24Hour = !prefs.is24Hour)) }
+            TogglePill("AM/PM", prefs.showAmPm) { onUpdate(prefs.copy(showAmPm = !prefs.showAmPm)) }
+            TogglePill("Seconds", prefs.showSeconds) { onUpdate(prefs.copy(showSeconds = !prefs.showSeconds)) }
+            TogglePill("Weekday", prefs.showWeekday) { onUpdate(prefs.copy(showWeekday = !prefs.showWeekday)) }
+            TogglePill("Day", prefs.showDate) { onUpdate(prefs.copy(showDate = !prefs.showDate)) }
+            TogglePill("Month", prefs.showMonth) { onUpdate(prefs.copy(showMonth = !prefs.showMonth)) }
+            TogglePill("Year", prefs.showYear) { onUpdate(prefs.copy(showYear = !prefs.showYear)) }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showAdvancedFormats = !showAdvancedFormats }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Date & Time Formats", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Icon(
+                imageVector = if (showAdvancedFormats) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = Color(0xFF38BDF8),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        if (showAdvancedFormats) {
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "EEEE, dd MMMM yyyy" to "Sunday, 01 Nov 2026",
+                    "EEE, dd MMM yyyy" to "Sun, 01 Nov 2026",
+                    "dd/MM/yyyy" to "01/11/2026",
+                    "EEEE | MMMM dd" to "Sunday | Nov 01"
+                ).forEach { (preset, sample) ->
+                    TogglePill(
+                        label = sample,
+                        selected = prefs.dateFormatPreset == preset && prefs.customDateFormat.isEmpty()
+                    ) {
+                        onUpdate(prefs.copy(dateFormatPreset = preset, customDateFormat = ""))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = prefs.customDateFormat,
+                onValueChange = { onUpdate(prefs.copy(customDateFormat = it)) },
+                label = { Text("Custom Date Pattern (optional)") },
+                placeholder = { Text("e.g. dd MMM yyyy") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = prefs.timeFormatOverride,
+                onValueChange = { onUpdate(prefs.copy(timeFormatOverride = it)) },
+                label = { Text("Custom Time Pattern (optional)") },
+                placeholder = { Text("e.g. hh:mm a") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            )
+        }
+    }
+
+    // 3. Weather & Extras Card
+    SectionCard(
+        title = "Weather",
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TogglePill("°C", prefs.isCelsius) { onUpdate(prefs.copy(isCelsius = true)) }
+                TogglePill("°F", !prefs.isCelsius) { onUpdate(prefs.copy(isCelsius = false)) }
+            }
+        }
+    ) {
+        CompactSwitch("Show Weather on Widget", prefs.showWeather) {
+            onUpdate(prefs.copy(showWeather = it))
+        }
+        if (prefs.showWeather) {
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TogglePill("Icon", prefs.showIcon) { onUpdate(prefs.copy(showIcon = !prefs.showIcon)) }
+                TogglePill("Temperature", prefs.showTemperature) { onUpdate(prefs.copy(showTemperature = !prefs.showTemperature)) }
+                TogglePill("Condition", prefs.showCondition) { onUpdate(prefs.copy(showCondition = !prefs.showCondition)) }
+                TogglePill("City", prefs.showLocation) { onUpdate(prefs.copy(showLocation = !prefs.showLocation)) }
+                TogglePill("Humidity", prefs.showHumidity) { onUpdate(prefs.copy(showHumidity = !prefs.showHumidity)) }
+                TogglePill("High / Low", prefs.showHighLow) { onUpdate(prefs.copy(showHighLow = !prefs.showHighLow)) }
+                TogglePill("Rain %", prefs.showRainChance) { onUpdate(prefs.copy(showRainChance = !prefs.showRainChance)) }
+                TogglePill("Feels Like", prefs.showFeelsLike) { onUpdate(prefs.copy(showFeelsLike = !prefs.showFeelsLike)) }
+                TogglePill("Wind", prefs.showWindSpeed) { onUpdate(prefs.copy(showWindSpeed = !prefs.showWindSpeed)) }
+                TogglePill("AQI", prefs.showAqi) { onUpdate(prefs.copy(showAqi = !prefs.showAqi)) }
+                TogglePill("Day/Night Icons", prefs.useDayNightIcons) { onUpdate(prefs.copy(useDayNightIcons = !prefs.useDayNightIcons)) }
+            }
+        }
+    }
+
+    // 4. Glanceable Utilities & World Clock Card
+    SectionCard(title = "Extras & World Clock") {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TogglePill("⏰ Next Alarm", prefs.showNextAlarm) { onUpdate(prefs.copy(showNextAlarm = !prefs.showNextAlarm)) }
+            TogglePill("🔋 Battery %", prefs.showBattery) { onUpdate(prefs.copy(showBattery = !prefs.showBattery)) }
+            TogglePill("🌐 2nd Timezone", prefs.showSecondTimezone) { onUpdate(prefs.copy(showSecondTimezone = !prefs.showSecondTimezone)) }
+        }
+
+        if (prefs.showSecondTimezone) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Timezone: ${prefs.secondTimezoneLabel} (${prefs.secondTimezoneId})", color = Color(0xFF38BDF8), fontSize = 11.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(WidgetExtrasHelper.COMMON_TIMEZONES) { tz ->
+                    TogglePill("${tz.shortLabel} · ${tz.displayName}", prefs.secondTimezoneId == tz.zoneId) {
+                        onUpdate(prefs.copy(secondTimezoneId = tz.zoneId, secondTimezoneLabel = tz.shortLabel))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =======================================================================
+// TAB 2: STYLE (Themes, Card Background & Element Colours)
 // =======================================================================
 @Composable
-private fun ColoursTabContent(
+private fun StyleTabContent(
     prefs: WidgetPreferences,
+    userPresets: List<UserPreset>,
     onUpdate: (WidgetPreferences) -> Unit,
-    onColorSelected: (String) -> Unit
+    onColorSelected: (String) -> Unit,
+    onApplyPreset: (UserPreset) -> Unit,
+    onSaveNewPreset: () -> Unit,
+    onRenamePreset: (UserPreset) -> Unit,
+    onDeletePreset: (String) -> Unit
 ) {
     var selectedElement by remember { mutableStateOf(ElementTarget.TIME_DIGITS) }
+    var selectedPaletteIndex by remember { mutableStateOf(0) }
 
-    // Resolve current element color
     val currentHex = when (selectedElement) {
         ElementTarget.TIME_DIGITS -> prefs.timeDigitsColorHex
         ElementTarget.AM_PM -> prefs.amPmTextColorHex
@@ -426,1086 +562,180 @@ private fun ColoursTabContent(
         ElementTarget.CITY -> prefs.cityTextColorHex
     }
 
-    fun applyColorToCurrentElement(newHex: String) {
-        val sanitized = ColorPalettes.sanitizeHex(newHex)
-        onColorSelected(sanitized)
-        val updated = when (selectedElement) {
-            ElementTarget.TIME_DIGITS -> prefs.copy(timeDigitsColorHex = sanitized)
-            ElementTarget.AM_PM -> prefs.copy(amPmTextColorHex = sanitized)
-            ElementTarget.WEEKDAY -> prefs.copy(weekdayTextColorHex = sanitized)
-            ElementTarget.DATE_DAY -> prefs.copy(dateTextColorHex = sanitized)
-            ElementTarget.MONTH_YEAR -> prefs.copy(monthYearTextColorHex = sanitized)
-            ElementTarget.WEATHER_ICON -> prefs.copy(weatherIconColorHex = sanitized)
-            ElementTarget.TEMPERATURE -> prefs.copy(tempTextColorHex = sanitized)
-            ElementTarget.CONDITION -> prefs.copy(conditionTextColorHex = sanitized)
-            ElementTarget.CITY -> prefs.copy(cityTextColorHex = sanitized)
-        }
-        onUpdate(updated)
-    }
-
-    fun applyColorToAllElements(newHex: String) {
+    fun applyColor(newHex: String) {
         val sanitized = ColorPalettes.sanitizeHex(newHex)
         onColorSelected(sanitized)
         onUpdate(
-            prefs.copy(
-                timeDigitsColorHex = sanitized,
-                amPmTextColorHex = sanitized,
-                weekdayTextColorHex = sanitized,
-                dateTextColorHex = sanitized,
-                monthYearTextColorHex = sanitized,
-                weatherIconColorHex = sanitized,
-                tempTextColorHex = sanitized,
-                conditionTextColorHex = sanitized,
-                cityTextColorHex = sanitized
-            )
+            when (selectedElement) {
+                ElementTarget.TIME_DIGITS -> prefs.copy(timeDigitsColorHex = sanitized)
+                ElementTarget.AM_PM -> prefs.copy(amPmTextColorHex = sanitized)
+                ElementTarget.WEEKDAY -> prefs.copy(weekdayTextColorHex = sanitized)
+                ElementTarget.DATE_DAY -> prefs.copy(dateTextColorHex = sanitized)
+                ElementTarget.MONTH_YEAR -> prefs.copy(monthYearTextColorHex = sanitized)
+                ElementTarget.WEATHER_ICON -> prefs.copy(weatherIconColorHex = sanitized)
+                ElementTarget.TEMPERATURE -> prefs.copy(tempTextColorHex = sanitized)
+                ElementTarget.CONDITION -> prefs.copy(conditionTextColorHex = sanitized)
+                ElementTarget.CITY -> prefs.copy(cityTextColorHex = sanitized)
+            }
         )
     }
 
-    SectionHeader("1. Select Element to Colour")
-    Text(
-        text = "Each element can have its own independent colour.",
-        color = Color(0xFF94A3B8),
-        fontSize = 12.sp,
-        modifier = Modifier.padding(bottom = 8.dp)
-    )
-
-    // Element Selector chips
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        items(ElementTarget.values()) { target ->
-            val targetHex = when (target) {
-                ElementTarget.TIME_DIGITS -> prefs.timeDigitsColorHex
-                ElementTarget.AM_PM -> prefs.amPmTextColorHex
-                ElementTarget.WEEKDAY -> prefs.weekdayTextColorHex
-                ElementTarget.DATE_DAY -> prefs.dateTextColorHex
-                ElementTarget.MONTH_YEAR -> prefs.monthYearTextColorHex
-                ElementTarget.WEATHER_ICON -> prefs.weatherIconColorHex.ifEmpty { "#FFFFFF" }
-                ElementTarget.TEMPERATURE -> prefs.tempTextColorHex
-                ElementTarget.CONDITION -> prefs.conditionTextColorHex
-                ElementTarget.CITY -> prefs.cityTextColorHex
+    // 1. Themes Carousel
+    SectionCard(
+        title = "Themes",
+        trailing = {
+            TextButton(onClick = onSaveNewPreset, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFF38BDF8))
+                Spacer(modifier = Modifier.width(3.dp))
+                Text("Save", color = Color(0xFF38BDF8), fontSize = 12.sp)
             }
-            val isSelected = selectedElement == target
-            FilterChip(
-                selected = isSelected,
-                onClick = { selectedElement = target },
-                label = { Text(target.displayName, fontSize = 12.sp) },
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(Color(ColorPalettes.parseColorSafe(targetHex)))
-                            .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF0284C7),
-                    selectedLabelColor = Color.White
-                )
-            )
         }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // Interactive Colour Preview Box
-    SectionHeader("2. Colour Preview (${selectedElement.displayName})")
-    ColorPreviewBox(
-        hex = currentHex,
-        label = selectedElement.displayName
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // Recently Used Colours
-    val recentList = prefs.recentColorsCsv
-        .split(",")
-        .map { it.trim() }
-        .filter { it.isNotBlank() && ColorPalettes.isValidHex(it) }
-
-    if (recentList.isNotEmpty()) {
-        SectionHeader("3. Recently Used Colours")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            recentList.take(8).forEach { hex ->
-                val isCurrent = currentHex.equals(hex, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(ColorPalettes.parseColorSafe(hex)))
-                        .border(
-                            width = if (isCurrent) 2.5.dp else 1.dp,
-                            color = if (isCurrent) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.3f),
-                            shape = CircleShape
-                        )
-                        .clickable { applyColorToCurrentElement(hex) },
-                    contentAlignment = Alignment.Center
+    ) {
+        val allThemes = userPresets + ColorPalettes.BUILT_IN_THEMES
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(allThemes) { theme ->
+                val isCurrent = prefs.presetName == theme.name
+                Surface(
+                    color = if (isCurrent) Color(0xFF1E293B) else Color(0xFF0F172A),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (isCurrent) Color(0xFF0284C7) else Color(0xFF1F2937)),
+                    modifier = Modifier.clickable { onApplyPreset(theme) }
                 ) {
-                    if (isCurrent) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
-                            tint = if (isColorDark(hex)) Color.White else Color.Black,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(14.dp))
-    }
-
-    // 5 Selectable Colour Palettes
-    SectionHeader("4. Selectable Colour Palettes")
-    Text(
-        text = "Tap any swatch to apply to ${selectedElement.displayName}.",
-        color = Color(0xFF94A3B8),
-        fontSize = 12.sp,
-        modifier = Modifier.padding(bottom = 6.dp)
-    )
-
-    ColorPalettes.ALL_PALETTES.forEach { palette ->
-        PaletteGroup(
-            paletteName = palette.category,
-            colors = palette.colors,
-            selectedHex = currentHex,
-            onSelect = { applyColorToCurrentElement(it) }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    // Custom HEX Input with validation
-    SectionHeader("5. Full Custom HEX Input")
-    var hexInput by remember(currentHex) { mutableStateOf(currentHex) }
-    var hexError by remember { mutableStateOf<String?>(null) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OutlinedTextField(
-            value = hexInput,
-            onValueChange = { input ->
-                hexInput = input
-                if (ColorPalettes.isValidHex(input)) {
-                    hexError = null
-                    applyColorToCurrentElement(input)
-                } else {
-                    hexError = "Invalid HEX code (use 6 or 8 chars, e.g. #FFFFFF)"
-                }
-            },
-            label = { Text("HEX code (e.g. #38BDF8)") },
-            isError = hexError != null,
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                errorTextColor = Color(0xFFF87171)
-            )
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Preset swatch preview for input
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(ColorPalettes.parseColorSafe(hexInput)))
-                .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-        )
-    }
-
-    if (hexError != null) {
-        Text(
-            text = hexError!!,
-            color = Color(0xFFF87171),
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-        )
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    // Quick Actions: Apply to All & Reset to Default
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedButton(
-            onClick = { applyColorToAllElements(currentHex) },
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text("Apply Color to All", fontSize = 12.sp, color = Color(0xFF38BDF8))
-        }
-
-        OutlinedButton(
-            onClick = {
-                onUpdate(
-                    prefs.copy(
-                        timeDigitsColorHex = "#FFFFFF",
-                        amPmTextColorHex = "#E2E8F0",
-                        weekdayTextColorHex = "#FFFFFF",
-                        dateTextColorHex = "#FFFFFF",
-                        monthYearTextColorHex = "#E2E8F0",
-                        weatherIconColorHex = "",
-                        tempTextColorHex = "#FFFFFF",
-                        conditionTextColorHex = "#E2E8F0",
-                        cityTextColorHex = "#E2E8F0"
-                    )
-                )
-            },
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text("Reset Colours", fontSize = 12.sp, color = Color(0xFFF87171))
-        }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    // Auto-Contrast Mode
-    SectionHeader("6. Automatic Contrast Mode")
-    SwitchSetting(
-        label = "Auto-Contrast Text",
-        subtitle = "Adapt text shade dynamically to wallpaper luminance where supported",
-        checked = prefs.autoContrastMode,
-        onCheckedChange = { onUpdate(prefs.copy(autoContrastMode = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    // Background & Transparency
-    SectionHeader("7. Background Transparency")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(
-            onClick = {
-                onUpdate(
-                    prefs.copy(
-                        backgroundOpacity = 0.0f,
-                        cornerRadiusDp = 0,
-                        presetName = "Minimalist Transparent"
-                    )
-                )
-            },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (prefs.backgroundOpacity <= 0.01f) Color(0xFF0284C7) else Color(0xFF1E293B)
-            ),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text("Set 100% Transparent", fontSize = 13.sp)
-        }
-    }
-
-    Spacer(modifier = Modifier.height(6.dp))
-    SliderSetting(
-        label = "Background Opacity (${(prefs.backgroundOpacity * 100).toInt()}%)",
-        value = prefs.backgroundOpacity,
-        range = 0.0f..1.0f,
-        onValueChange = { onUpdate(prefs.copy(backgroundOpacity = it)) }
-    )
-}
-
-// =======================================================================
-// 2. PRESETS TAB CONTENT (8 Built-in Themes + User Saved Presets)
-// =======================================================================
-@Composable
-private fun PresetsTabContent(
-    prefs: WidgetPreferences,
-    userPresets: List<UserPreset>,
-    onApplyPreset: (UserPreset) -> Unit,
-    onSaveNewPreset: () -> Unit,
-    onRenamePreset: (UserPreset) -> Unit,
-    onDeletePreset: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SectionHeader("8 Ready-Made Built-in Themes")
-    }
-
-    ColorPalettes.BUILT_IN_THEMES.forEach { theme ->
-        PresetCard(
-            preset = theme,
-            isCurrent = prefs.presetName == theme.name,
-            onApply = { onApplyPreset(theme) },
-            onRename = null,
-            onDelete = null
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-
-    Spacer(modifier = Modifier.height(18.dp))
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SectionHeader("Custom Saved Themes (${userPresets.size})")
-
-        Button(
-            onClick = onSaveNewPreset,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-            shape = RoundedCornerShape(8.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Save Current", fontSize = 12.sp)
-        }
-    }
-
-    if (userPresets.isEmpty()) {
-        Surface(
-            color = Color(0xFF161B22),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "No custom themes saved yet. Customize colours & typography above and tap 'Save Current' to save your combination.",
-                color = Color(0xFF94A3B8),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(16.dp),
-                textAlign = TextAlign.Center
-            )
-        }
-    } else {
-        userPresets.forEach { preset ->
-            PresetCard(
-                preset = preset,
-                isCurrent = prefs.presetName == preset.name,
-                onApply = { onApplyPreset(preset) },
-                onRename = { onRenamePreset(preset) },
-                onDelete = { onDeletePreset(preset.id) }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-@Composable
-private fun PresetCard(
-    preset: UserPreset,
-    isCurrent: Boolean,
-    onApply: () -> Unit,
-    onRename: (() -> Unit)?,
-    onDelete: (() -> Unit)?
-) {
-    Surface(
-        color = if (isCurrent) Color(0xFF1E293B) else Color(0xFF161B22),
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isCurrent) 1.5.dp else 1.dp,
-            color = if (isCurrent) Color(0xFF0284C7) else Color(0xFF1F2937)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onApply() }
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = preset.name,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (isCurrent) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            color = Color(0xFF0284C7),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = "Active",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Color swatches indicator
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        preset.timeColor,
-                        preset.amPmColor,
-                        preset.weekdayColor,
-                        preset.tempColor,
-                        preset.conditionColor
-                    ).forEach { hex ->
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
-                                .background(Color(ColorPalettes.parseColorSafe(hex)))
-                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                                .background(Color(ColorPalettes.parseColorSafe(theme.timeColor)))
+                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                         )
-                    }
-                    Text(
-                        text = "• ${preset.timeSize}sp • ${preset.fontWeight}",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onRename != null) {
-                    IconButton(onClick = onRename, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Rename",
-                            tint = Color(0xFF94A3B8),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                if (onDelete != null) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = Color(0xFFF87171),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Text(theme.name, color = Color.White, fontSize = 12.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal)
+                        if (!theme.isBuiltIn) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Rename",
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onRenamePreset(theme) }
+                            )
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = Color(0xFFF87171),
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onDeletePreset(theme.id) }
+                            )
+                        }
                     }
                 }
             }
         }
     }
-}
 
-// =======================================================================
-// 3. TYPOGRAPHY TAB CONTENT
-// =======================================================================
-@Composable
-private fun TypographyTabContent(
-    prefs: WidgetPreferences,
-    onUpdate: (WidgetPreferences) -> Unit,
-    onColorSelected: (String) -> Unit
-) {
-    SectionHeader("1. Font Weight")
-    val weights = listOf("LIGHT", "REGULAR", "MEDIUM", "SEMIBOLD", "BOLD")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        weights.forEach { weight ->
-            FilterChip(
-                selected = prefs.fontWeightName.equals(weight, ignoreCase = true),
-                onClick = { onUpdate(prefs.copy(fontWeightName = weight)) },
-                label = { Text(weight.capitalize(), fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF0284C7),
-                    selectedLabelColor = Color.White
-                )
-            )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("2. Font Style")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FilterChip(
-            selected = !prefs.isItalic,
-            onClick = { onUpdate(prefs.copy(isItalic = false)) },
-            label = { Text("Normal Style") },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFF0284C7),
-                selectedLabelColor = Color.White
-            )
-        )
-        FilterChip(
-            selected = prefs.isItalic,
-            onClick = { onUpdate(prefs.copy(isItalic = true)) },
-            label = { Text("Italic Style") },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFF0284C7),
-                selectedLabelColor = Color.White
-            )
-        )
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("3. Letter Spacing (${String.format("%.1f", prefs.letterSpacingSp)}sp)")
-    Slider(
-        value = prefs.letterSpacingSp,
-        onValueChange = { onUpdate(prefs.copy(letterSpacingSp = it)) },
-        valueRange = 0.0f..4.0f,
-        steps = 8,
-        colors = SliderDefaults.colors(
-            thumbColor = Color(0xFF38BDF8),
-            activeTrackColor = Color(0xFF0284C7)
-        )
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("4. Optional Text Shadow")
-    SwitchSetting(
-        label = "Enable Text Shadow",
-        subtitle = "Improves legibility on busy or bright wallpapers",
-        checked = prefs.enableShadow,
-        onCheckedChange = { onUpdate(prefs.copy(enableShadow = it)) }
-    )
-
-    if (prefs.enableShadow) {
-        Spacer(modifier = Modifier.height(8.dp))
-        SliderSetting(
-            label = "Shadow Opacity (${(prefs.shadowOpacity * 100).toInt()}%)",
-            value = prefs.shadowOpacity,
-            range = 0.0f..1.0f,
-            onValueChange = { onUpdate(prefs.copy(shadowOpacity = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        SliderSetting(
-            label = "Shadow Blur (${prefs.shadowRadiusDp.toInt()}dp)",
-            value = prefs.shadowRadiusDp,
-            range = 0.0f..12.0f,
-            onValueChange = { onUpdate(prefs.copy(shadowRadiusDp = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text("Shadow Colour", color = Color.White, fontSize = 13.sp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("#000000", "#1E1E1E", "#334155", "#424242").forEach { hex ->
-                val isSelected = prefs.shadowColorHex.equals(hex, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(android.graphics.Color.parseColor(hex)))
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) Color(0xFF38BDF8) else Color.Gray,
-                            shape = CircleShape
-                        )
-                        .clickable { onUpdate(prefs.copy(shadowColorHex = hex)) }
-                )
+    // 2. Card Background
+    SectionCard(title = "Card Background") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TogglePill("Transparent", prefs.backgroundOpacity <= 0.01f) {
+                onUpdate(prefs.copy(backgroundOpacity = 0.0f, cornerRadiusDp = 0))
+            }
+            TogglePill("Glass (40%)", prefs.backgroundOpacity in 0.35f..0.45f) {
+                onUpdate(prefs.copy(backgroundColorHex = "#0F172A", backgroundOpacity = 0.40f, cornerRadiusDp = 24))
+            }
+            TogglePill("Dark Card", prefs.backgroundOpacity >= 0.85f) {
+                onUpdate(prefs.copy(backgroundColorHex = "#11141C", backgroundOpacity = 0.95f, cornerRadiusDp = 24))
             }
         }
-    }
-}
 
-// =======================================================================
-// 4. SIZES TAB CONTENT (Sliders + Manual Numeric Entry with range validation)
-// =======================================================================
-@Composable
-private fun SizesTabContent(
-    prefs: WidgetPreferences,
-    onUpdate: (WidgetPreferences) -> Unit
-) {
-    SectionHeader("Granular Font Sizes & Icon Controls")
-    Text(
-        text = "Adjust using either the slider or by typing an exact numeric sp value.",
-        color = Color(0xFF94A3B8),
-        fontSize = 12.sp,
-        modifier = Modifier.padding(bottom = 12.dp)
-    )
-
-    // 1. Time: 24–64sp
-    SizeSettingRow(
-        label = "Time Digits Size",
-        currentValue = prefs.timeFontSizeSp,
-        range = 24..64,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(timeFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 2. AM/PM: 10–30sp
-    SizeSettingRow(
-        label = "AM/PM Indicator Size",
-        currentValue = prefs.amPmFontSizeSp,
-        range = 10..30,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(amPmFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 3. Date: 10–28sp
-    SizeSettingRow(
-        label = "Date Row Size",
-        currentValue = prefs.dateFontSizeSp,
-        range = 10..28,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(dateFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 4. Temperature: 10–28sp
-    SizeSettingRow(
-        label = "Temperature Size",
-        currentValue = prefs.tempFontSizeSp,
-        range = 10..28,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(tempFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 5. Weather Condition: 9–24sp
-    SizeSettingRow(
-        label = "Weather Condition Size",
-        currentValue = prefs.conditionFontSizeSp,
-        range = 9..24,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(conditionFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 6. City: 9–22sp
-    SizeSettingRow(
-        label = "Current City Size",
-        currentValue = prefs.cityFontSizeSp,
-        range = 9..22,
-        unit = "sp",
-        onValueChange = { onUpdate(prefs.copy(cityFontSizeSp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    // 7. Weather Icon: 16–36dp
-    SizeSettingRow(
-        label = "Weather Icon Size",
-        currentValue = prefs.weatherIconSizeDp,
-        range = 16..36,
-        unit = "dp",
-        onValueChange = { onUpdate(prefs.copy(weatherIconSizeDp = it)) }
-    )
-}
-
-@Composable
-private fun SizeSettingRow(
-    label: String,
-    currentValue: Int,
-    range: IntRange,
-    unit: String,
-    onValueChange: (Int) -> Unit
-) {
-    var textValue by remember(currentValue) { mutableStateOf(currentValue.toString()) }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "Range: ${range.first} to ${range.last}$unit",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 11.sp
-                )
-            }
-
-            // Numeric Text Input
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { input ->
-                    textValue = input
-                    val parsed = input.toIntOrNull()
-                    if (parsed != null && parsed in range) {
-                        onValueChange(parsed)
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.width(76.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
-                )
-            )
-        }
-
-        Slider(
-            value = currentValue.toFloat(),
-            onValueChange = { onValueChange(it.toInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF38BDF8),
-                activeTrackColor = Color(0xFF0284C7)
-            )
-        )
-    }
-}
-
-// =======================================================================
-// 5. LAYOUT TAB CONTENT
-// =======================================================================
-@Composable
-private fun LayoutTabContent(
-    prefs: WidgetPreferences,
-    onUpdate: (WidgetPreferences) -> Unit
-) {
-    SectionHeader("1. Horizontal Alignment")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf("LEFT" to "Left", "CENTER" to "Centre", "RIGHT" to "Right").forEach { (key, label) ->
-            FilterChip(
-                selected = prefs.horizontalAlignment.equals(key, ignoreCase = true),
-                onClick = { onUpdate(prefs.copy(horizontalAlignment = key)) },
-                label = { Text(label) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF0284C7),
-                    selectedLabelColor = Color.White
-                )
-            )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("2. Vertical Alignment")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf("TOP" to "Top", "CENTER" to "Centre", "BOTTOM" to "Bottom").forEach { (key, label) ->
-            FilterChip(
-                selected = prefs.verticalAlignment.equals(key, ignoreCase = true),
-                onClick = { onUpdate(prefs.copy(verticalAlignment = key)) },
-                label = { Text(label) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0xFF0284C7),
-                    selectedLabelColor = Color.White
-                )
-            )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("3. Spacing & Padding Controls")
-    SizeSettingRow(
-        label = "Time-to-Date Spacing",
-        currentValue = prefs.timeToDateSpacingDp,
-        range = 4..24,
-        unit = "dp",
-        onValueChange = { onUpdate(prefs.copy(timeToDateSpacingDp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    SizeSettingRow(
-        label = "Date-to-Weather Spacing",
-        currentValue = prefs.dateToWeatherSpacingDp,
-        range = 4..24,
-        unit = "dp",
-        onValueChange = { onUpdate(prefs.copy(dateToWeatherSpacingDp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    SizeSettingRow(
-        label = "Widget Inner Padding",
-        currentValue = prefs.paddingDp,
-        range = 0..24,
-        unit = "dp",
-        onValueChange = { onUpdate(prefs.copy(paddingDp = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("4. Individual Element Visibility")
-    SwitchSetting(
-        label = "Show Time",
-        subtitle = "Display digital clock digits",
-        checked = prefs.showTime,
-        onCheckedChange = { onUpdate(prefs.copy(showTime = it)) }
-    )
-    SwitchSetting(
-        label = "Show AM/PM",
-        subtitle = "Display morning/evening indicator",
-        checked = prefs.showAmPm,
-        onCheckedChange = { onUpdate(prefs.copy(showAmPm = it)) }
-    )
-    SwitchSetting(
-        label = "Show Weekday",
-        subtitle = "e.g. Sunday",
-        checked = prefs.showWeekday,
-        onCheckedChange = { onUpdate(prefs.copy(showWeekday = it)) }
-    )
-    SwitchSetting(
-        label = "Show Date (Day of Month)",
-        subtitle = "e.g. 01",
-        checked = prefs.showDate,
-        onCheckedChange = { onUpdate(prefs.copy(showDate = it)) }
-    )
-    SwitchSetting(
-        label = "Show Month",
-        subtitle = "e.g. November",
-        checked = prefs.showMonth,
-        onCheckedChange = { onUpdate(prefs.copy(showMonth = it)) }
-    )
-    SwitchSetting(
-        label = "Show Year",
-        subtitle = "e.g. 2026",
-        checked = prefs.showYear,
-        onCheckedChange = { onUpdate(prefs.copy(showYear = it)) }
-    )
-    SwitchSetting(
-        label = "Show Weather Section",
-        subtitle = "Master switch for weather details",
-        checked = prefs.showWeather,
-        onCheckedChange = { onUpdate(prefs.copy(showWeather = it)) }
-    )
-    if (prefs.showWeather) {
-        SwitchSetting(
-            label = "Show Temperature",
-            subtitle = "e.g. 28°C",
-            checked = prefs.showTemperature,
-            onCheckedChange = { onUpdate(prefs.copy(showTemperature = it)) }
-        )
-        SwitchSetting(
-            label = "Show Condition Text",
-            subtitle = "e.g. Partly Cloudy",
-            checked = prefs.showCondition,
-            onCheckedChange = { onUpdate(prefs.copy(showCondition = it)) }
-        )
-        SwitchSetting(
-            label = "Show Weather Icon",
-            subtitle = "Sun/clouds/rain vector icon",
-            checked = prefs.showIcon,
-            onCheckedChange = { onUpdate(prefs.copy(showIcon = it)) }
-        )
-        SwitchSetting(
-            label = "Show Current City",
-            subtitle = "Location name",
-            checked = prefs.showLocation,
-            onCheckedChange = { onUpdate(prefs.copy(showLocation = it)) }
-        )
-        SwitchSetting(
-            label = "Show Humidity",
-            subtitle = "e.g. 50%",
-            checked = prefs.showHumidity,
-            onCheckedChange = { onUpdate(prefs.copy(showHumidity = it)) }
-        )
-    }
-}
-
-// =======================================================================
-// 6. TIME & DATE TAB CONTENT
-// =======================================================================
-@Composable
-private fun TimeAndDateTabContent(
-    prefs: WidgetPreferences,
-    onUpdate: (WidgetPreferences) -> Unit
-) {
-    SectionHeader("1. Time Format")
-    SwitchSetting(
-        label = "24-Hour Format",
-        subtitle = "Switch between 12-hour (04:26 PM) and 24-hour (16:26)",
-        checked = prefs.is24Hour,
-        onCheckedChange = { onUpdate(prefs.copy(is24Hour = it)) }
-    )
-    SwitchSetting(
-        label = "Show Seconds",
-        subtitle = "Ticking seconds where supported by launcher",
-        checked = prefs.showSeconds,
-        onCheckedChange = { onUpdate(prefs.copy(showSeconds = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    OutlinedTextField(
-        value = prefs.timeFormatOverride,
-        onValueChange = { onUpdate(prefs.copy(timeFormatOverride = it)) },
-        label = { Text("Custom Time Format (e.g. hh:mm a)") },
-        placeholder = { Text("Leave blank to use default") },
-        modifier = Modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White
-        )
-    )
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    SectionHeader("2. Date Format Presets")
-    val presets = listOf(
-        "EEEE, dd MMMM yyyy",
-        "EEE, dd MMM yyyy",
-        "dd/MM/yyyy",
-        "dd MMMM yyyy",
-        "EEEE | MMMM dd"
-    )
-    presets.forEach { preset ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onUpdate(prefs.copy(dateFormatPreset = preset, customDateFormat = "")) }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(
-                selected = prefs.dateFormatPreset == preset && prefs.customDateFormat.isEmpty(),
-                onClick = { onUpdate(prefs.copy(dateFormatPreset = preset, customDateFormat = "")) }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(preset, color = Color.White, fontSize = 14.sp)
-        }
-    }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    OutlinedTextField(
-        value = prefs.customDateFormat,
-        onValueChange = { onUpdate(prefs.copy(customDateFormat = it)) },
-        label = { Text("Custom Date Pattern (e.g. dd MMM)") },
-        placeholder = { Text("Leave blank to use preset above") },
-        modifier = Modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White
-        )
-    )
-}
-
-// =======================================================================
-// 7. WEATHER & ACTIONS TAB CONTENT
-// =======================================================================
-@Composable
-private fun WeatherAndActionsTabContent(
-    prefs: WidgetPreferences,
-    onUpdate: (WidgetPreferences) -> Unit
-) {
-    SectionHeader("1. Temperature Unit")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        FilterChip(
-            selected = prefs.isCelsius,
-            onClick = { onUpdate(prefs.copy(isCelsius = true)) },
-            label = { Text("Celsius (°C)") },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFF0284C7),
-                selectedLabelColor = Color.White
-            )
-        )
-        FilterChip(
-            selected = !prefs.isCelsius,
-            onClick = { onUpdate(prefs.copy(isCelsius = false)) },
-            label = { Text("Fahrenheit (°F)") },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFF0284C7),
-                selectedLabelColor = Color.White
-            )
-        )
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("2. Battery-Efficient Refresh Frequency")
-    val intervalOptions = listOf(
-        30 to "Every 30 minutes",
-        60 to "Every 60 minutes (Recommended)",
-        120 to "Every 2 hours",
-        240 to "Every 4 hours",
-        0 to "Manual Only (0% wakeups)"
-    )
-    intervalOptions.forEach { (minutes, label) ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onUpdate(prefs.copy(weatherRefreshIntervalMinutes = minutes)) }
-                .padding(vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(
-                selected = prefs.weatherRefreshIntervalMinutes == minutes,
-                onClick = { onUpdate(prefs.copy(weatherRefreshIntervalMinutes = minutes)) }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(label, color = Color.White, fontSize = 13.sp)
-        }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-
-    SectionHeader("3. City & Location Source")
-    SwitchSetting(
-        label = "Auto Detect Location",
-        subtitle = "Uses passive cached location with 0% extra battery drain",
-        checked = prefs.useGpsLocation,
-        onCheckedChange = { onUpdate(prefs.copy(useGpsLocation = it)) }
-    )
-
-    if (!prefs.useGpsLocation) {
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Manual City Fallback: ${prefs.manualCityName}",
-            color = Color(0xFF38BDF8),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            LocationHelper.POPULAR_CITIES.take(3).forEach { city ->
-                FilterChip(
-                    selected = prefs.manualCityName.equals(city.cityName, ignoreCase = true),
-                    onClick = {
+        CompactSlider("Background Opacity", "${(prefs.backgroundOpacity * 100).toInt()}%", prefs.backgroundOpacity, 0f..1f) {
+            onUpdate(prefs.copy(backgroundOpacity = it))
+        }
+        if (prefs.backgroundOpacity > 0.01f) {
+            CompactSlider("Corner Radius", "${prefs.cornerRadiusDp}dp", prefs.cornerRadiusDp.toFloat(), 0f..36f) {
+                onUpdate(prefs.copy(cornerRadiusDp = it.toInt()))
+            }
+        }
+        CompactSwitch("Auto-Contrast on Light Theme", prefs.autoContrastMode) {
+            onUpdate(prefs.copy(autoContrastMode = it))
+        }
+    }
+
+    // 3. Element Colours
+    SectionCard(
+        title = "Element Colours",
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Apply All",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        val s = ColorPalettes.sanitizeHex(currentHex)
+                        onColorSelected(s)
                         onUpdate(
                             prefs.copy(
-                                manualCityName = city.cityName,
-                                manualLatitude = city.latitude,
-                                manualLongitude = city.longitude
+                                timeDigitsColorHex = s, amPmTextColorHex = s,
+                                weekdayTextColorHex = s, dateTextColorHex = s,
+                                monthYearTextColorHex = s, weatherIconColorHex = s,
+                                tempTextColorHex = s, conditionTextColorHex = s,
+                                cityTextColorHex = s
                             )
                         )
+                    }
+                )
+                Text(
+                    text = "Reset",
+                    color = Color(0xFFF87171),
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable {
+                        onUpdate(
+                            prefs.copy(
+                                timeDigitsColorHex = "#FFFFFF", amPmTextColorHex = "#E2E8F0",
+                                weekdayTextColorHex = "#FFFFFF", dateTextColorHex = "#FFFFFF",
+                                monthYearTextColorHex = "#E2E8F0", weatherIconColorHex = "",
+                                tempTextColorHex = "#FFFFFF", conditionTextColorHex = "#E2E8F0",
+                                cityTextColorHex = "#E2E8F0"
+                            )
+                        )
+                    }
+                )
+            }
+        }
+    ) {
+        // Target Element Selector
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(ElementTarget.values()) { target ->
+                val hex = when (target) {
+                    ElementTarget.TIME_DIGITS -> prefs.timeDigitsColorHex
+                    ElementTarget.AM_PM -> prefs.amPmTextColorHex
+                    ElementTarget.WEEKDAY -> prefs.weekdayTextColorHex
+                    ElementTarget.DATE_DAY -> prefs.dateTextColorHex
+                    ElementTarget.MONTH_YEAR -> prefs.monthYearTextColorHex
+                    ElementTarget.WEATHER_ICON -> prefs.weatherIconColorHex.ifEmpty { "#FFFFFF" }
+                    ElementTarget.TEMPERATURE -> prefs.tempTextColorHex
+                    ElementTarget.CONDITION -> prefs.conditionTextColorHex
+                    ElementTarget.CITY -> prefs.cityTextColorHex
+                }
+                FilterChip(
+                    selected = selectedElement == target,
+                    onClick = { selectedElement = target },
+                    label = { Text(target.displayName, fontSize = 11.sp) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(Color(ColorPalettes.parseColorSafe(hex)))
+                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        )
                     },
-                    label = { Text(city.cityName, fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF0284C7),
                         selectedLabelColor = Color.White
@@ -1513,65 +743,253 @@ private fun WeatherAndActionsTabContent(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Palette category tabs + active 6 swatches
+        val palettes = ColorPalettes.ALL_PALETTES
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            palettes.forEachIndexed { idx, palette ->
+                TogglePill(palette.category, selectedPaletteIndex == idx) { selectedPaletteIndex = idx }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        PaletteSwatchesRow(
+            colors = palettes[selectedPaletteIndex].colors,
+            selectedHex = currentHex,
+            onSelect = { applyColor(it) }
+        )
+
+        // Recent Colors
+        val recentList = prefs.recentColorsCsv.split(",").map { it.trim() }.filter { ColorPalettes.isValidHex(it) }
+        if (recentList.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Recent", color = Color(0xFF94A3B8), fontSize = 11.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                recentList.take(8).forEach { hex ->
+                    val isCurrent = currentHex.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(ColorPalettes.parseColorSafe(hex)))
+                            .border(if (isCurrent) 2.dp else 1.dp, if (isCurrent) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.3f), CircleShape)
+                            .clickable { applyColor(hex) }
+                    )
+                }
+            }
+        }
+
+        // Compact HEX input
+        Spacer(modifier = Modifier.height(8.dp))
+        var hexInput by remember(currentHex) { mutableStateOf(currentHex) }
+        var hexError by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { input ->
+                    hexInput = input
+                    if (ColorPalettes.isValidHex(input)) {
+                        hexError = false
+                        applyColor(input)
+                    } else {
+                        hexError = true
+                    }
+                },
+                label = { Text("Custom HEX") },
+                isError = hexError,
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(ColorPalettes.parseColorSafe(hexInput)))
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            )
+        }
     }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    SectionHeader("4. Tap Actions")
-    ActionSelector(
-        title = "Time Tap Action",
-        selected = prefs.timeTapAction,
-        options = listOf(
-            "CLOCK" to "Open Clock App",
-            "DASHBOARD" to "Open ChronoWidget Dashboard",
-            "NONE" to "No Action"
-        ),
-        onSelect = { onUpdate(prefs.copy(timeTapAction = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    ActionSelector(
-        title = "Date Tap Action",
-        selected = prefs.dateTapAction,
-        options = listOf(
-            "CALENDAR" to "Open Calendar App",
-            "DASHBOARD" to "Open ChronoWidget Dashboard",
-            "NONE" to "No Action"
-        ),
-        onSelect = { onUpdate(prefs.copy(dateTapAction = it)) }
-    )
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    ActionSelector(
-        title = "Weather Tap Action",
-        selected = prefs.weatherTapAction,
-        options = listOf(
-            "XIAOMI_OR_SYSTEM" to "Open Xiaomi / System Weather App",
-            "DETAILS" to "Open ChronoWidget Weather Details",
-            "DASHBOARD" to "Open ChronoWidget Dashboard",
-            "NONE" to "No Action"
-        ),
-        onSelect = { onUpdate(prefs.copy(weatherTapAction = it)) }
-    )
 }
 
 // =======================================================================
-// REUSABLE HELPER COMPONENTS
+// TAB 3: TEXT & SIZE (Typography, Shadow, Font Sizes & Spacing)
+// =======================================================================
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TextAndSizeTabContent(
+    prefs: WidgetPreferences,
+    onUpdate: (WidgetPreferences) -> Unit
+) {
+    // 1. Typography & Shadow
+    SectionCard(title = "Typography & Shadow") {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf("LIGHT", "REGULAR", "MEDIUM", "SEMIBOLD", "BOLD").forEach { weight ->
+                TogglePill(weight.capitalize(), prefs.fontWeightName.equals(weight, true)) {
+                    onUpdate(prefs.copy(fontWeightName = weight))
+                }
+            }
+            TogglePill("Italic", prefs.isItalic) { onUpdate(prefs.copy(isItalic = !prefs.isItalic)) }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        CompactSlider(
+            label = "Letter Spacing",
+            valueLabel = "${String.format(Locale.US, "%.1f", prefs.letterSpacingSp)}sp",
+            value = prefs.letterSpacingSp,
+            range = 0.0f..4.0f
+        ) { onUpdate(prefs.copy(letterSpacingSp = it)) }
+
+        CompactSwitch("Text Shadow", prefs.enableShadow) { onUpdate(prefs.copy(enableShadow = it)) }
+        if (prefs.enableShadow) {
+            CompactSlider("Shadow Opacity", "${(prefs.shadowOpacity * 100).toInt()}%", prefs.shadowOpacity, 0f..1f) {
+                onUpdate(prefs.copy(shadowOpacity = it))
+            }
+            CompactSlider("Shadow Blur", "${prefs.shadowRadiusDp.toInt()}dp", prefs.shadowRadiusDp, 0f..12f) {
+                onUpdate(prefs.copy(shadowRadiusDp = it))
+            }
+        }
+    }
+
+    // 2. Font & Icon Sizes
+    SectionCard(title = "Font & Icon Sizes") {
+        CompactSlider("Time Size", "${prefs.timeFontSizeSp}sp", prefs.timeFontSizeSp.toFloat(), 24f..64f) {
+            onUpdate(prefs.copy(timeFontSizeSp = it.toInt()))
+        }
+        CompactSlider("AM/PM Size", "${prefs.amPmFontSizeSp}sp", prefs.amPmFontSizeSp.toFloat(), 10f..30f) {
+            onUpdate(prefs.copy(amPmFontSizeSp = it.toInt()))
+        }
+        CompactSlider("Date Size", "${prefs.dateFontSizeSp}sp", prefs.dateFontSizeSp.toFloat(), 10f..28f) {
+            onUpdate(prefs.copy(dateFontSizeSp = it.toInt()))
+        }
+        CompactSlider("Temperature Size", "${prefs.tempFontSizeSp}sp", prefs.tempFontSizeSp.toFloat(), 10f..28f) {
+            onUpdate(prefs.copy(tempFontSizeSp = it.toInt()))
+        }
+        CompactSlider("Condition Size", "${prefs.conditionFontSizeSp}sp", prefs.conditionFontSizeSp.toFloat(), 9f..24f) {
+            onUpdate(prefs.copy(conditionFontSizeSp = it.toInt()))
+        }
+        CompactSlider("City Size", "${prefs.cityFontSizeSp}sp", prefs.cityFontSizeSp.toFloat(), 9f..22f) {
+            onUpdate(prefs.copy(cityFontSizeSp = it.toInt()))
+        }
+        CompactSlider("Weather Icon", "${prefs.weatherIconSizeDp}dp", prefs.weatherIconSizeDp.toFloat(), 16f..36f) {
+            onUpdate(prefs.copy(weatherIconSizeDp = it.toInt()))
+        }
+    }
+
+    // 3. Spacing & Padding
+    SectionCard(title = "Spacing & Padding") {
+        CompactSlider("Time → Date Gap", "${prefs.timeToDateSpacingDp}dp", prefs.timeToDateSpacingDp.toFloat(), 4f..24f) {
+            onUpdate(prefs.copy(timeToDateSpacingDp = it.toInt()))
+        }
+        CompactSlider("Date → Weather Gap", "${prefs.dateToWeatherSpacingDp}dp", prefs.dateToWeatherSpacingDp.toFloat(), 4f..24f) {
+            onUpdate(prefs.copy(dateToWeatherSpacingDp = it.toInt()))
+        }
+        CompactSlider("Inner Padding", "${prefs.paddingDp}dp", prefs.paddingDp.toFloat(), 0f..24f) {
+            onUpdate(prefs.copy(paddingDp = it.toInt()))
+        }
+    }
+}
+
+// =======================================================================
+// TAB 4: BEHAVIOR (Refresh, Location & Tap Actions)
+// =======================================================================
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BehaviorTabContent(
+    prefs: WidgetPreferences,
+    onUpdate: (WidgetPreferences) -> Unit
+) {
+    // 1. Refresh Frequency & Location
+    SectionCard(title = "Weather Refresh & Location") {
+        Text("Refresh Interval", color = Color(0xFF94A3B8), fontSize = 11.sp)
+        Spacer(modifier = Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(30 to "30m", 60 to "60m", 120 to "2h", 240 to "4h", 0 to "Manual").forEach { (min, label) ->
+                TogglePill(label, prefs.weatherRefreshIntervalMinutes == min) {
+                    onUpdate(prefs.copy(weatherRefreshIntervalMinutes = min))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        CompactSwitch("Auto Detect Location (Zero-Battery)", prefs.useGpsLocation) {
+            onUpdate(prefs.copy(useGpsLocation = it))
+        }
+
+        if (!prefs.useGpsLocation) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Fallback City: ${prefs.manualCityName}", color = Color(0xFF38BDF8), fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LocationHelper.POPULAR_CITIES.take(4).forEach { city ->
+                    TogglePill(city.cityName, prefs.manualCityName.equals(city.cityName, true)) {
+                        onUpdate(
+                            prefs.copy(
+                                manualCityName = city.cityName,
+                                manualLatitude = city.latitude,
+                                manualLongitude = city.longitude
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Tap Actions
+    SectionCard(title = "Widget Tap Actions") {
+        TapActionRow(
+            title = "Time Tap",
+            selected = prefs.timeTapAction,
+            options = listOf("CLOCK" to "Clock App", "DASHBOARD" to "Dashboard", "NONE" to "None"),
+            onSelect = { onUpdate(prefs.copy(timeTapAction = it)) }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TapActionRow(
+            title = "Date Tap",
+            selected = prefs.dateTapAction,
+            options = listOf("CALENDAR" to "Calendar", "DASHBOARD" to "Dashboard", "NONE" to "None"),
+            onSelect = { onUpdate(prefs.copy(dateTapAction = it)) }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TapActionRow(
+            title = "Weather Tap",
+            selected = prefs.weatherTapAction,
+            options = listOf(
+                "XIAOMI_OR_SYSTEM" to "Weather App",
+                "DETAILS" to "Details",
+                "REFRESH" to "Refresh Now",
+                "DASHBOARD" to "Dashboard",
+                "NONE" to "None"
+            ),
+            onSelect = { onUpdate(prefs.copy(weatherTapAction = it)) }
+        )
+    }
+}
+
+// =======================================================================
+// COMPACT REUSABLE UI BUILDING BLOCKS
 // =======================================================================
 @Composable
-private fun ColorPreviewBox(
-    hex: String,
-    label: String
+private fun SectionCard(
+    title: String,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val parsedColor = Color(ColorPalettes.parseColorSafe(hex))
-
-    Surface(
-        color = Color(0xFF161B22),
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1F2937)),
-        modifier = Modifier.fillMaxWidth()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(14.dp)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131823))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -1579,204 +997,72 @@ private fun ColorPreviewBox(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$label: ${ColorPalettes.sanitizeHex(hex)}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(parsedColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                )
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                trailing?.invoke()
             }
-
             Spacer(modifier = Modifier.height(8.dp))
-
-            // Split tile showing color on Dark and Light backgrounds
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            ) {
-                // Dark background half
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(Color(0xFF0F172A)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Sample Text",
-                        color = parsedColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
-
-                // Light background half
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(Color(0xFFF8FAFC)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Sample Text",
-                        color = parsedColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
-            }
+            content()
         }
     }
 }
 
 @Composable
-private fun PaletteGroup(
-    paletteName: String,
-    colors: List<ColorOption>,
-    selectedHex: String,
-    onSelect: (String) -> Unit
+private fun TogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "$paletteName Palette",
-            color = Color(0xFFE2E8F0),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(bottom = 4.dp)
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = Color(0xFF0284C7),
+            selectedLabelColor = Color.White,
+            containerColor = Color(0xFF0F172A),
+            labelColor = Color(0xFFCBD5E1)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            colors.forEach { option ->
-                val isSelected = selectedHex.equals(option.hex, ignoreCase = true)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelect(option.hex) }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(ColorPalettes.parseColorSafe(option.hex)))
-                            .border(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.25f),
-                                shape = RoundedCornerShape(8.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = if (isColorDark(option.hex)) Color.White else Color.Black,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = option.name,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 9.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActionSelector(
-    title: String,
-    selected: String,
-    options: List<Pair<String, String>>,
-    onSelect: (String) -> Unit
-) {
-    Column {
-        Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        options.forEach { (key, label) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelect(key) }
-                    .padding(vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = selected == key,
-                    onClick = { onSelect(key) }
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(label, color = Color.White, fontSize = 13.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        color = Color(0xFF38BDF8),
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        modifier = Modifier.padding(bottom = 4.dp)
     )
 }
 
 @Composable
-private fun SwitchSetting(
+private fun CompactSwitch(
     label: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp),
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color(0xFF94A3B8), fontSize = 11.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
+        Text(label, color = Color(0xFFE2E8F0), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun SliderSetting(
+private fun CompactSlider(
     label: String,
+    valueLabel: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = Color(0xFFE2E8F0), fontSize = 12.sp)
+            Text(valueLabel, color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
         Slider(
-            value = value,
+            value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
@@ -1787,13 +1073,86 @@ private fun SliderSetting(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TapActionRow(
+    title: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(title, color = Color(0xFF94A3B8), fontSize = 11.sp)
+        Spacer(modifier = Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { (key, label) ->
+                TogglePill(label, selected == key) { onSelect(key) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaletteSwatchesRow(
+    colors: List<ColorOption>,
+    selectedHex: String,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        colors.forEach { option ->
+            val isSelected = selectedHex.equals(option.hex, ignoreCase = true)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onSelect(option.hex) }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(ColorPalettes.parseColorSafe(option.hex)))
+                        .border(
+                            width = if (isSelected) 2.5.dp else 1.dp,
+                            color = if (isSelected) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(8.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = if (isColorDark(option.hex)) Color.White else Color.Black,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = option.name,
+                    color = Color(0xFF94A3B8),
+                    fontSize = 9.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 private fun isColorDark(hex: String): Boolean {
     return try {
         val colorInt = ColorPalettes.parseColorSafe(hex)
         val r = android.graphics.Color.red(colorInt)
         val g = android.graphics.Color.green(colorInt)
         val b = android.graphics.Color.blue(colorInt)
-        // Luminance formula
         (0.299 * r + 0.587 * g + 0.114 * b) < 140
     } catch (_: Exception) {
         false

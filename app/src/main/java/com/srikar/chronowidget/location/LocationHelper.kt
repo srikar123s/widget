@@ -156,12 +156,31 @@ object LocationHelper {
             }
         }
 
-        // 3. Reverse Geocode to obtain real city / locality name
+        // 3. Reverse Geocode to obtain real city / locality name (never fall back to a different manual city name)
+        val geocodeFallback = if (cachedResult != null &&
+            cachedResult.sourceType != LocationSourceType.MANUAL &&
+            cachedResult.cityName.isNotBlank() &&
+            cachedResult.cityName != "Current Location" &&
+            cachedResult.cityName != "Location Pending"
+        ) {
+            val dist = FloatArray(1)
+            Location.distanceBetween(
+                location.latitude,
+                location.longitude,
+                cachedResult.latitude,
+                cachedResult.longitude,
+                dist
+            )
+            if (dist[0] < 25_000f) cachedResult.cityName else "Current Location"
+        } else {
+            "Current Location"
+        }
+
         val detectedCity = reverseGeocodeCity(
             context = context,
             latitude = location.latitude,
             longitude = location.longitude,
-            fallback = prefs.manualCityName.ifBlank { "Current City" }
+            fallback = geocodeFallback
         )
 
         Log.i(TAG, "Resolved current location: lat=${location.latitude}, lon=${location.longitude}, city=$detectedCity ($sourceType)")
@@ -200,18 +219,18 @@ object LocationHelper {
                 return Pair(gpsLoc, LocationSourceType.GPS)
             }
 
-            // If any cached location exists (even if older than 3 hours), prefer it over turning on GPS sensor
-            val anyCached = passiveLoc ?: networkLoc ?: gpsLoc
-            if (anyCached != null) {
-                return Pair(anyCached, LocationSourceType.PASSIVE)
-            }
-
-            // Step D: Only if NO cached location exists whatsoever, request a single quick fix (max 5s timeout)
+            // Step D: If cached locations are all stale (>3h) or missing, try a quick single fix (max 5s timeout)
             val freshLocation = withTimeoutOrNull(5000L) {
                 requestSingleFix(locationManager)
             }
             if (freshLocation != null) {
                 return Pair(freshLocation, LocationSourceType.NETWORK)
+            }
+
+            // Step E: Fall back to any older cached location only if fresh fix could not be obtained
+            val anyCached = passiveLoc ?: networkLoc ?: gpsLoc
+            if (anyCached != null) {
+                return Pair(anyCached, LocationSourceType.PASSIVE)
             }
 
         } catch (e: Exception) {

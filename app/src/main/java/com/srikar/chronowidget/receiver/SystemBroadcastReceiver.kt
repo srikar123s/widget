@@ -1,5 +1,6 @@
 package com.srikar.chronowidget.receiver
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,7 +35,9 @@ class SystemBroadcastReceiver : BroadcastReceiver() {
                 val scope = CoroutineScope(Dispatchers.IO + job)
                 scope.launch {
                     try {
-                        WeatherWorker.schedulePeriodicWork(context)
+                        val prefs = com.srikar.chronowidget.data.preferences.PreferencesManager(context)
+                            .getPreferencesSnapshot()
+                        WeatherWorker.schedulePeriodicWork(context, prefs.weatherRefreshIntervalMinutes)
                         WeatherRepository.getInstance(context).refreshWeather(triggerWidgetUpdate = true)
                     } catch (e: Exception) {
                         Log.e(TAG, "Error refreshing weather on boot: ${e.message}")
@@ -45,7 +48,8 @@ class SystemBroadcastReceiver : BroadcastReceiver() {
             }
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_DATE_CHANGED -> {
+            Intent.ACTION_DATE_CHANGED,
+            AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> {
                 val pendingResult = goAsync()
                 val job = SupervisorJob()
                 val scope = CoroutineScope(Dispatchers.IO + job)

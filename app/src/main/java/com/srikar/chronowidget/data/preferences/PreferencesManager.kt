@@ -60,6 +60,12 @@ class PreferencesManager(private val context: Context) {
         val SHOW_ICON = booleanPreferencesKey("show_icon")
         val SHOW_HUMIDITY = booleanPreferencesKey("show_humidity")
         val SHOW_LOCATION = booleanPreferencesKey("show_location")
+        val SHOW_HIGH_LOW = booleanPreferencesKey("show_high_low")
+        val SHOW_RAIN_CHANCE = booleanPreferencesKey("show_rain_chance")
+        val SHOW_FEELS_LIKE = booleanPreferencesKey("show_feels_like")
+        val SHOW_WIND_SPEED = booleanPreferencesKey("show_wind_speed")
+        val SHOW_AQI = booleanPreferencesKey("show_aqi")
+        val USE_DAY_NIGHT_ICONS = booleanPreferencesKey("use_day_night_icons")
         val IS_CELSIUS = booleanPreferencesKey("is_celsius")
         val TEMP_FONT_SIZE = intPreferencesKey("temp_font_size")
         val CONDITION_FONT_SIZE = intPreferencesKey("condition_font_size")
@@ -68,12 +74,20 @@ class PreferencesManager(private val context: Context) {
         val WEATHER_SOURCE_PREF = stringPreferencesKey("weather_source_preference")
         val WEATHER_REFRESH_INTERVAL = intPreferencesKey("weather_refresh_interval")
 
+        // Glanceable Extras & World Clock
+        val SHOW_NEXT_ALARM = booleanPreferencesKey("show_next_alarm")
+        val SHOW_BATTERY = booleanPreferencesKey("show_battery")
+        val SHOW_SECOND_TIMEZONE = booleanPreferencesKey("show_second_timezone")
+        val SECOND_TIMEZONE_ID = stringPreferencesKey("second_timezone_id")
+        val SECOND_TIMEZONE_LABEL = stringPreferencesKey("second_timezone_label")
+
         // Typography
         val FONT_WEIGHT_NAME = stringPreferencesKey("font_weight_name")
         val IS_ITALIC = booleanPreferencesKey("is_italic")
         val LETTER_SPACING = floatPreferencesKey("letter_spacing")
 
         // Layout & Spacing
+        val WIDGET_LAYOUT_STYLE = stringPreferencesKey("widget_layout_style")
         val HORIZONTAL_ALIGNMENT = stringPreferencesKey("horizontal_alignment")
         val VERTICAL_ALIGNMENT = stringPreferencesKey("vertical_alignment")
         val TIME_TO_DATE_SPACING = intPreferencesKey("time_to_date_spacing")
@@ -156,6 +170,12 @@ class PreferencesManager(private val context: Context) {
                 showIcon = prefs[PreferencesKeys.SHOW_ICON] ?: true,
                 showHumidity = prefs[PreferencesKeys.SHOW_HUMIDITY] ?: false,
                 showLocation = prefs[PreferencesKeys.SHOW_LOCATION] ?: true,
+                showHighLow = prefs[PreferencesKeys.SHOW_HIGH_LOW] ?: false,
+                showRainChance = prefs[PreferencesKeys.SHOW_RAIN_CHANCE] ?: false,
+                showFeelsLike = prefs[PreferencesKeys.SHOW_FEELS_LIKE] ?: false,
+                showWindSpeed = prefs[PreferencesKeys.SHOW_WIND_SPEED] ?: false,
+                showAqi = prefs[PreferencesKeys.SHOW_AQI] ?: false,
+                useDayNightIcons = prefs[PreferencesKeys.USE_DAY_NIGHT_ICONS] ?: true,
                 isCelsius = prefs[PreferencesKeys.IS_CELSIUS] ?: true,
                 tempFontSizeSp = prefs[PreferencesKeys.TEMP_FONT_SIZE] ?: 15,
                 conditionFontSizeSp = prefs[PreferencesKeys.CONDITION_FONT_SIZE] ?: 14,
@@ -164,10 +184,17 @@ class PreferencesManager(private val context: Context) {
                 weatherSourcePreference = prefs[PreferencesKeys.WEATHER_SOURCE_PREF] ?: "AUTO",
                 weatherRefreshIntervalMinutes = prefs[PreferencesKeys.WEATHER_REFRESH_INTERVAL] ?: 60,
 
+                showNextAlarm = prefs[PreferencesKeys.SHOW_NEXT_ALARM] ?: false,
+                showBattery = prefs[PreferencesKeys.SHOW_BATTERY] ?: false,
+                showSecondTimezone = prefs[PreferencesKeys.SHOW_SECOND_TIMEZONE] ?: false,
+                secondTimezoneId = prefs[PreferencesKeys.SECOND_TIMEZONE_ID] ?: "UTC",
+                secondTimezoneLabel = prefs[PreferencesKeys.SECOND_TIMEZONE_LABEL] ?: "UTC",
+
                 fontWeightName = prefs[PreferencesKeys.FONT_WEIGHT_NAME] ?: "BOLD",
                 isItalic = prefs[PreferencesKeys.IS_ITALIC] ?: false,
                 letterSpacingSp = prefs[PreferencesKeys.LETTER_SPACING] ?: 0.0f,
 
+                widgetLayoutStyle = prefs[PreferencesKeys.WIDGET_LAYOUT_STYLE] ?: "STACKED",
                 horizontalAlignment = prefs[PreferencesKeys.HORIZONTAL_ALIGNMENT] ?: "CENTER",
                 verticalAlignment = prefs[PreferencesKeys.VERTICAL_ALIGNMENT] ?: "CENTER",
                 timeToDateSpacingDp = prefs[PreferencesKeys.TIME_TO_DATE_SPACING] ?: 4,
@@ -239,6 +266,12 @@ class PreferencesManager(private val context: Context) {
             prefs[PreferencesKeys.SHOW_ICON] = newPrefs.showIcon
             prefs[PreferencesKeys.SHOW_HUMIDITY] = newPrefs.showHumidity
             prefs[PreferencesKeys.SHOW_LOCATION] = newPrefs.showLocation
+            prefs[PreferencesKeys.SHOW_HIGH_LOW] = newPrefs.showHighLow
+            prefs[PreferencesKeys.SHOW_RAIN_CHANCE] = newPrefs.showRainChance
+            prefs[PreferencesKeys.SHOW_FEELS_LIKE] = newPrefs.showFeelsLike
+            prefs[PreferencesKeys.SHOW_WIND_SPEED] = newPrefs.showWindSpeed
+            prefs[PreferencesKeys.SHOW_AQI] = newPrefs.showAqi
+            prefs[PreferencesKeys.USE_DAY_NIGHT_ICONS] = newPrefs.useDayNightIcons
             prefs[PreferencesKeys.IS_CELSIUS] = newPrefs.isCelsius
             prefs[PreferencesKeys.TEMP_FONT_SIZE] = newPrefs.tempFontSizeSp
             prefs[PreferencesKeys.CONDITION_FONT_SIZE] = newPrefs.conditionFontSizeSp
@@ -247,10 +280,17 @@ class PreferencesManager(private val context: Context) {
             prefs[PreferencesKeys.WEATHER_SOURCE_PREF] = newPrefs.weatherSourcePreference
             prefs[PreferencesKeys.WEATHER_REFRESH_INTERVAL] = newPrefs.weatherRefreshIntervalMinutes
 
+            prefs[PreferencesKeys.SHOW_NEXT_ALARM] = newPrefs.showNextAlarm
+            prefs[PreferencesKeys.SHOW_BATTERY] = newPrefs.showBattery
+            prefs[PreferencesKeys.SHOW_SECOND_TIMEZONE] = newPrefs.showSecondTimezone
+            prefs[PreferencesKeys.SECOND_TIMEZONE_ID] = newPrefs.secondTimezoneId
+            prefs[PreferencesKeys.SECOND_TIMEZONE_LABEL] = newPrefs.secondTimezoneLabel
+
             prefs[PreferencesKeys.FONT_WEIGHT_NAME] = newPrefs.fontWeightName
             prefs[PreferencesKeys.IS_ITALIC] = newPrefs.isItalic
             prefs[PreferencesKeys.LETTER_SPACING] = newPrefs.letterSpacingSp
 
+            prefs[PreferencesKeys.WIDGET_LAYOUT_STYLE] = newPrefs.widgetLayoutStyle
             prefs[PreferencesKeys.HORIZONTAL_ALIGNMENT] = newPrefs.horizontalAlignment
             prefs[PreferencesKeys.VERTICAL_ALIGNMENT] = newPrefs.verticalAlignment
             prefs[PreferencesKeys.TIME_TO_DATE_SPACING] = newPrefs.timeToDateSpacingDp

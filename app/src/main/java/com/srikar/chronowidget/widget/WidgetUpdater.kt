@@ -3,7 +3,17 @@ package com.srikar.chronowidget.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,13 +37,19 @@ object WidgetUpdater {
 
     private const val TAG = "WidgetUpdater"
 
-    fun getWeatherIconRes(code: Int): Int {
+    fun getWeatherIconRes(code: Int, isDay: Boolean = true): Int {
+        if (!isDay) {
+            when (code) {
+                0 -> return R.drawable.ic_weather_night
+                1, 2 -> return R.drawable.ic_weather_partly_cloudy_night
+            }
+        }
         return when (code) {
             0 -> R.drawable.ic_weather_sunny
             1, 2 -> R.drawable.ic_weather_partly_cloudy
             3 -> R.drawable.ic_weather_cloudy
             45, 48 -> R.drawable.ic_weather_fog
-            51, 53, 55, 61, 63, 65, 80, 81, 82 -> R.drawable.ic_weather_rain
+            51, 53, 55, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.ic_weather_rain
             71, 73, 75, 77, 85, 86 -> R.drawable.ic_weather_snow
             95, 96, 99 -> R.drawable.ic_weather_thunder
             else -> R.drawable.ic_weather_partly_cloudy
@@ -77,20 +93,37 @@ object WidgetUpdater {
     }
 
     fun buildRemoteViews(context: Context, prefs: WidgetPreferences, weather: WeatherData): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_chrono_layout)
+        val isSplitLayout = prefs.widgetLayoutStyle.equals("SPLIT", ignoreCase = true)
+        val layoutRes = if (isSplitLayout) {
+            R.layout.widget_chrono_split_layout
+        } else {
+            R.layout.widget_chrono_layout
+        }
+        val views = RemoteViews(context.packageName, layoutRes)
 
-        // Parse granular independent element colors safely
-        val timeDigitsColor = parseColorSafe(prefs.timeDigitsColorHex, Color.WHITE)
-        val amPmColor = parseColorSafe(prefs.amPmTextColorHex, Color.parseColor("#E2E8F0"))
-        val weekdayColor = parseColorSafe(prefs.weekdayTextColorHex, Color.WHITE)
-        val dateColor = parseColorSafe(prefs.dateTextColorHex, Color.WHITE)
-        val monthYearColor = parseColorSafe(prefs.monthYearTextColorHex, Color.parseColor("#E2E8F0"))
-        val tempColor = parseColorSafe(prefs.tempTextColorHex, Color.WHITE)
-        val conditionColor = parseColorSafe(prefs.conditionTextColorHex, Color.parseColor("#E2E8F0"))
-        val cityColor = parseColorSafe(prefs.cityTextColorHex, Color.parseColor("#E2E8F0"))
+        val isTransparentBg = prefs.backgroundOpacity <= 0.01f
+        val isSystemLight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_NO
+        val useDarkText = prefs.autoContrastMode && isTransparentBg && isSystemLight
 
-        // --- 0. BACKGROUND & TRANSPARENCY ---
-        if (prefs.backgroundOpacity <= 0.01f) {
+        fun resolveElementColor(hex: String, fallback: Int, lightFallback: Int): Int {
+            val base = if (useDarkText) lightFallback else parseColorSafe(hex, fallback)
+            return applyTextOpacity(base, prefs.textOpacity)
+        }
+
+        // Parse granular independent element colors safely with auto-contrast & text opacity applied
+        val timeDigitsColor = resolveElementColor(prefs.timeDigitsColorHex, Color.WHITE, Color.parseColor("#0F172A"))
+        val amPmColor = resolveElementColor(prefs.amPmTextColorHex, Color.parseColor("#E2E8F0"), Color.parseColor("#334155"))
+        val weekdayColor = resolveElementColor(prefs.weekdayTextColorHex, Color.WHITE, Color.parseColor("#0F172A"))
+        val dateColor = resolveElementColor(prefs.dateTextColorHex, Color.WHITE, Color.parseColor("#0F172A"))
+        val monthYearColor = resolveElementColor(prefs.monthYearTextColorHex, Color.parseColor("#E2E8F0"), Color.parseColor("#475569"))
+        val tempColor = resolveElementColor(prefs.tempTextColorHex, Color.WHITE, Color.parseColor("#0F172A"))
+        val conditionColor = resolveElementColor(prefs.conditionTextColorHex, Color.parseColor("#E2E8F0"), Color.parseColor("#334155"))
+        val cityColor = resolveElementColor(prefs.cityTextColorHex, Color.parseColor("#E2E8F0"), Color.parseColor("#334155"))
+
+        // --- 0. BACKGROUND, OPACITY & CORNER RADIUS ---
+        if (isTransparentBg) {
+            views.setViewVisibility(R.id.widget_bg_image, View.GONE)
             views.setInt(R.id.widget_root, "setBackgroundColor", Color.TRANSPARENT)
         } else {
             val baseColor = parseColorSafe(prefs.backgroundColorHex, Color.BLACK)
@@ -101,7 +134,17 @@ object WidgetUpdater {
                 Color.green(baseColor),
                 Color.blue(baseColor)
             )
-            views.setInt(R.id.widget_root, "setBackgroundColor", effectiveColor)
+            if (prefs.cornerRadiusDp > 0) {
+                views.setInt(R.id.widget_root, "setBackgroundColor", Color.TRANSPARENT)
+                views.setViewVisibility(R.id.widget_bg_image, View.VISIBLE)
+                views.setImageViewBitmap(
+                    R.id.widget_bg_image,
+                    createRoundedRectBitmap(effectiveColor, prefs.cornerRadiusDp.coerceIn(0, 36))
+                )
+            } else {
+                views.setViewVisibility(R.id.widget_bg_image, View.GONE)
+                views.setInt(R.id.widget_root, "setBackgroundColor", effectiveColor)
+            }
         }
 
         // --- 1. TIME SECTION ---
@@ -129,8 +172,10 @@ object WidgetUpdater {
                 prefs.timeFontSizeSp.coerceIn(24, 64).toFloat()
             )
 
-            // AM/PM TextClock
-            if (prefs.showAmPm && !prefs.is24Hour) {
+            // AM/PM TextClock (skip if custom timeFormatOverride already embeds 'a')
+            val overrideIncludesAmPm = prefs.timeFormatOverride.isNotBlank() &&
+                prefs.timeFormatOverride.contains('a')
+            if (prefs.showAmPm && !prefs.is24Hour && !overrideIncludesAmPm) {
                 views.setViewVisibility(R.id.widget_ampm, View.VISIBLE)
                 views.setCharSequence(R.id.widget_ampm, "setFormat12Hour", "a")
                 views.setCharSequence(R.id.widget_ampm, "setFormat24Hour", "")
@@ -159,50 +204,78 @@ object WidgetUpdater {
             views.setViewVisibility(R.id.widget_date_container, View.GONE)
         } else {
             views.setViewVisibility(R.id.widget_date_container, View.VISIBLE)
-
-            // Weekday
-            if (prefs.showWeekday) {
-                views.setViewVisibility(R.id.widget_date_weekday, View.VISIBLE)
-                views.setTextViewText(R.id.widget_date_weekday, DateTimeUtils.getWeekday())
-                views.setTextColor(R.id.widget_date_weekday, weekdayColor)
-                views.setTextViewTextSize(
-                    R.id.widget_date_weekday,
-                    TypedValue.COMPLEX_UNIT_SP,
-                    prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutMargin(
+                    R.id.widget_date_container,
+                    RemoteViews.MARGIN_TOP,
+                    prefs.timeToDateSpacingDp.coerceIn(4, 24).toFloat(),
+                    TypedValue.COMPLEX_UNIT_DIP
                 )
-            } else {
+            }
+
+            val useSingleDateFormat = prefs.customDateFormat.isNotBlank() ||
+                (prefs.dateFormatPreset != "EEEE, dd MMMM yyyy" &&
+                    prefs.showWeekday && prefs.showDate && prefs.showMonth && prefs.showYear)
+
+            if (useSingleDateFormat) {
                 views.setViewVisibility(R.id.widget_date_weekday, View.GONE)
-            }
-
-            // Day
-            if (prefs.showDate) {
-                views.setViewVisibility(R.id.widget_date_day, View.VISIBLE)
-                views.setTextViewText(R.id.widget_date_day, DateTimeUtils.getDay())
-                views.setTextColor(R.id.widget_date_day, dateColor)
-                views.setTextViewTextSize(
-                    R.id.widget_date_day,
-                    TypedValue.COMPLEX_UNIT_SP,
-                    prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
-                )
-            } else {
                 views.setViewVisibility(R.id.widget_date_day, View.GONE)
-            }
-
-            // Month & Year
-            if (prefs.showMonth || prefs.showYear) {
-                views.setViewVisibility(R.id.widget_date_month_year, View.VISIBLE)
-                views.setTextViewText(
-                    R.id.widget_date_month_year,
-                    DateTimeUtils.getMonthAndYear(prefs.showMonth, prefs.showYear)
-                )
-                views.setTextColor(R.id.widget_date_month_year, monthYearColor)
+                views.setViewVisibility(R.id.widget_date_month_year, View.GONE)
+                views.setViewVisibility(R.id.widget_date, View.VISIBLE)
+                views.setTextViewText(R.id.widget_date, styleText(DateTimeUtils.getFormattedDate(prefs), prefs))
+                views.setTextColor(R.id.widget_date, dateColor)
                 views.setTextViewTextSize(
-                    R.id.widget_date_month_year,
+                    R.id.widget_date,
                     TypedValue.COMPLEX_UNIT_SP,
                     prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
                 )
             } else {
-                views.setViewVisibility(R.id.widget_date_month_year, View.GONE)
+                views.setViewVisibility(R.id.widget_date, View.GONE)
+
+                // Weekday
+                if (prefs.showWeekday) {
+                    views.setViewVisibility(R.id.widget_date_weekday, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_date_weekday, styleText(DateTimeUtils.getWeekday(), prefs))
+                    views.setTextColor(R.id.widget_date_weekday, weekdayColor)
+                    views.setTextViewTextSize(
+                        R.id.widget_date_weekday,
+                        TypedValue.COMPLEX_UNIT_SP,
+                        prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
+                    )
+                } else {
+                    views.setViewVisibility(R.id.widget_date_weekday, View.GONE)
+                }
+
+                // Day
+                if (prefs.showDate) {
+                    views.setViewVisibility(R.id.widget_date_day, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_date_day, styleText(DateTimeUtils.getDay(), prefs))
+                    views.setTextColor(R.id.widget_date_day, dateColor)
+                    views.setTextViewTextSize(
+                        R.id.widget_date_day,
+                        TypedValue.COMPLEX_UNIT_SP,
+                        prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
+                    )
+                } else {
+                    views.setViewVisibility(R.id.widget_date_day, View.GONE)
+                }
+
+                // Month & Year
+                if (prefs.showMonth || prefs.showYear) {
+                    views.setViewVisibility(R.id.widget_date_month_year, View.VISIBLE)
+                    views.setTextViewText(
+                        R.id.widget_date_month_year,
+                        styleText(DateTimeUtils.getMonthAndYear(prefs.showMonth, prefs.showYear), prefs)
+                    )
+                    views.setTextColor(R.id.widget_date_month_year, monthYearColor)
+                    views.setTextViewTextSize(
+                        R.id.widget_date_month_year,
+                        TypedValue.COMPLEX_UNIT_SP,
+                        prefs.dateFontSizeSp.coerceIn(10, 28).toFloat()
+                    )
+                } else {
+                    views.setViewVisibility(R.id.widget_date_month_year, View.GONE)
+                }
             }
 
             // Date Click Action (Opens Calendar app)
@@ -221,13 +294,27 @@ object WidgetUpdater {
             views.setViewVisibility(R.id.widget_weather_container, View.GONE)
         } else {
             views.setViewVisibility(R.id.widget_weather_container, View.VISIBLE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutMargin(
+                    R.id.widget_weather_container,
+                    RemoteViews.MARGIN_TOP,
+                    prefs.dateToWeatherSpacingDp.coerceIn(4, 24).toFloat(),
+                    TypedValue.COMPLEX_UNIT_DIP
+                )
+            }
 
             // Weather Icon
             if (prefs.showIcon) {
                 views.setViewVisibility(R.id.widget_weather_icon, View.VISIBLE)
-                views.setImageViewResource(R.id.widget_weather_icon, getWeatherIconRes(weather.weatherCode))
+                val effectiveIsDay = if (prefs.useDayNightIcons) weather.isDay else true
+                views.setImageViewResource(R.id.widget_weather_icon, getWeatherIconRes(weather.weatherCode, effectiveIsDay))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val iconSize = prefs.weatherIconSizeDp.coerceIn(16, 36).toFloat()
+                    views.setViewLayoutWidth(R.id.widget_weather_icon, iconSize, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutHeight(R.id.widget_weather_icon, iconSize, TypedValue.COMPLEX_UNIT_DIP)
+                }
                 if (prefs.weatherIconColorHex.isNotBlank() && ColorPalettes.isValidHex(prefs.weatherIconColorHex)) {
-                    val tint = parseColorSafe(prefs.weatherIconColorHex, Color.WHITE)
+                    val tint = applyTextOpacity(parseColorSafe(prefs.weatherIconColorHex, Color.WHITE), prefs.textOpacity)
                     views.setInt(R.id.widget_weather_icon, "setColorFilter", tint)
                 }
             } else {
@@ -237,7 +324,7 @@ object WidgetUpdater {
             // Temperature
             if (prefs.showTemperature) {
                 views.setViewVisibility(R.id.widget_weather_temp, View.VISIBLE)
-                views.setTextViewText(R.id.widget_weather_temp, weather.getFormattedTemperature(prefs.isCelsius))
+                views.setTextViewText(R.id.widget_weather_temp, styleText(weather.getFormattedTemperature(prefs.isCelsius), prefs))
                 views.setTextColor(R.id.widget_weather_temp, tempColor)
                 views.setTextViewTextSize(
                     R.id.widget_weather_temp,
@@ -251,7 +338,7 @@ object WidgetUpdater {
             // Weather Condition
             if (prefs.showCondition) {
                 views.setViewVisibility(R.id.widget_weather_condition, View.VISIBLE)
-                views.setTextViewText(R.id.widget_weather_condition, weather.condition)
+                views.setTextViewText(R.id.widget_weather_condition, styleText(weather.condition, prefs))
                 views.setTextColor(R.id.widget_weather_condition, conditionColor)
                 views.setTextViewTextSize(
                     R.id.widget_weather_condition,
@@ -265,7 +352,8 @@ object WidgetUpdater {
             // Current Detected City Name
             if (prefs.showLocation && weather.locationName.isNotBlank()) {
                 views.setViewVisibility(R.id.widget_weather_city, View.VISIBLE)
-                views.setTextViewText(R.id.widget_weather_city, "• ${weather.locationName}")
+                val cityPrefix = if (isSplitLayout) "" else "• "
+                views.setTextViewText(R.id.widget_weather_city, styleText("$cityPrefix${weather.locationName}", prefs))
                 views.setTextColor(R.id.widget_weather_city, cityColor)
                 views.setTextViewTextSize(
                     R.id.widget_weather_city,
@@ -276,19 +364,8 @@ object WidgetUpdater {
                 views.setViewVisibility(R.id.widget_weather_city, View.GONE)
             }
 
-            // Optional Extra Info (Humidity)
-            if (prefs.showHumidity && weather.relativeHumidity > 0) {
-                views.setViewVisibility(R.id.widget_weather_extra, View.VISIBLE)
-                views.setTextViewText(R.id.widget_weather_extra, "(${weather.getFormattedHumidity()})")
-                views.setTextColor(R.id.widget_weather_extra, conditionColor)
-                views.setTextViewTextSize(
-                    R.id.widget_weather_extra,
-                    TypedValue.COMPLEX_UNIT_SP,
-                    (prefs.conditionFontSizeSp - 2).coerceAtLeast(9).toFloat()
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_weather_extra, View.GONE)
-            }
+            // Humidity is rendered in widget_extras_row below the main weather line
+            views.setViewVisibility(R.id.widget_weather_extra, View.GONE)
 
             // Weather Click Action (Opens Xiaomi Weather or ChronoWidget Weather Details)
             if (prefs.weatherTapAction != "NONE") {
@@ -302,6 +379,30 @@ object WidgetUpdater {
             }
         }
 
+        // --- 3b. GLANCEABLE EXTRAS & WORLD CLOCK ---
+        val extrasText = WidgetExtrasHelper.buildExtrasLine(context, prefs, weather)
+        if (extrasText.isNotBlank()) {
+            views.setViewVisibility(R.id.widget_extras_row, View.VISIBLE)
+            views.setTextViewText(R.id.widget_extras_row, styleText(extrasText, prefs))
+            views.setTextColor(R.id.widget_extras_row, conditionColor)
+        } else {
+            views.setViewVisibility(R.id.widget_extras_row, View.GONE)
+        }
+
+        if (prefs.showSecondTimezone && prefs.secondTimezoneId.isNotBlank()) {
+            views.setViewVisibility(R.id.widget_second_tz_container, View.VISIBLE)
+            val label = prefs.secondTimezoneLabel.ifBlank { prefs.secondTimezoneId }
+            views.setTextViewText(R.id.widget_second_tz_label, "$label ")
+            views.setTextColor(R.id.widget_second_tz_label, cityColor)
+            views.setString(R.id.widget_second_tz_clock, "setTimeZone", prefs.secondTimezoneId)
+            val secondPattern = if (prefs.is24Hour) "HH:mm" else "hh:mm a"
+            views.setCharSequence(R.id.widget_second_tz_clock, "setFormat12Hour", secondPattern)
+            views.setCharSequence(R.id.widget_second_tz_clock, "setFormat24Hour", secondPattern)
+            views.setTextColor(R.id.widget_second_tz_clock, cityColor)
+        } else {
+            views.setViewVisibility(R.id.widget_second_tz_container, View.GONE)
+        }
+
         // --- 4. ALIGNMENT & PADDING ---
         val hGravity = when (prefs.horizontalAlignment.uppercase()) {
             "LEFT" -> Gravity.START
@@ -313,7 +414,11 @@ object WidgetUpdater {
             "BOTTOM" -> Gravity.BOTTOM
             else -> Gravity.CENTER_VERTICAL
         }
-        views.setInt(R.id.widget_root, "setGravity", hGravity or vGravity)
+        if (isSplitLayout) {
+            views.setInt(R.id.widget_root, "setGravity", vGravity)
+        } else {
+            views.setInt(R.id.widget_root, "setGravity", hGravity or vGravity)
+        }
 
         val padPx = (prefs.paddingDp.coerceIn(0, 24) * context.resources.displayMetrics.density).toInt()
         views.setViewPadding(R.id.widget_root, padPx, padPx, padPx, padPx)
@@ -323,5 +428,41 @@ object WidgetUpdater {
 
     private fun parseColorSafe(hex: String, fallback: Int): Int {
         return ColorPalettes.parseColorSafe(hex, fallback)
+    }
+
+    private fun applyTextOpacity(color: Int, textOpacity: Float): Int {
+        val clamped = textOpacity.coerceIn(0.1f, 1.0f)
+        val alpha = (Color.alpha(color) * clamped).toInt().coerceIn(0, 255)
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    private fun styleText(text: String, prefs: WidgetPreferences): CharSequence {
+        if (text.isEmpty()) return text
+        val isBold = prefs.fontWeightName.equals("BOLD", ignoreCase = true) ||
+            prefs.fontWeightName.equals("SEMIBOLD", ignoreCase = true)
+        val style = when {
+            isBold && prefs.isItalic -> Typeface.BOLD_ITALIC
+            isBold -> Typeface.BOLD
+            prefs.isItalic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        if (style == Typeface.NORMAL) return text
+        return SpannableString(text).apply {
+            setSpan(StyleSpan(style), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun createRoundedRectBitmap(color: Int, radiusDp: Int): Bitmap {
+        val width = 400
+        val height = 200
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+        val radiusPx = (radiusDp.coerceIn(0, 36) * 2.2f).coerceAtMost(height / 2f)
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radiusPx, radiusPx, paint)
+        return bitmap
     }
 }

@@ -17,6 +17,11 @@ class WeatherCache(context: Context) {
         private const val KEY_LOCATION = "key_location"
         private const val KEY_TIMESTAMP = "key_timestamp"
         private const val KEY_SOURCE = "key_source"
+        private const val KEY_IS_DAY = "key_is_day"
+        private const val KEY_TEMP_MAX = "key_temp_max"
+        private const val KEY_TEMP_MIN = "key_temp_min"
+        private const val KEY_RAIN_CHANCE = "key_rain_chance"
+        private const val KEY_AQI = "key_aqi"
     }
 
     fun saveWeather(data: WeatherData) {
@@ -30,6 +35,11 @@ class WeatherCache(context: Context) {
             putString(KEY_LOCATION, data.locationName)
             putLong(KEY_TIMESTAMP, data.timestampMillis)
             putString(KEY_SOURCE, data.source.name)
+            putBoolean(KEY_IS_DAY, data.isDay)
+            if (data.tempMaxCelsius != null) putFloat(KEY_TEMP_MAX, data.tempMaxCelsius.toFloat()) else remove(KEY_TEMP_MAX)
+            if (data.tempMinCelsius != null) putFloat(KEY_TEMP_MIN, data.tempMinCelsius.toFloat()) else remove(KEY_TEMP_MIN)
+            if (data.precipitationProbability != null) putInt(KEY_RAIN_CHANCE, data.precipitationProbability) else remove(KEY_RAIN_CHANCE)
+            if (data.airQualityIndex != null) putInt(KEY_AQI, data.airQualityIndex) else remove(KEY_AQI)
             apply()
         }
     }
@@ -55,6 +65,11 @@ class WeatherCache(context: Context) {
 
         val ageMs = System.currentTimeMillis() - timestamp
         val isStale = ageMs > (3 * 60 * 60 * 1000L) // Stale after 3 hours
+        val isDay = prefs.getBoolean(KEY_IS_DAY, true)
+        val tempMax = if (prefs.contains(KEY_TEMP_MAX)) prefs.getFloat(KEY_TEMP_MAX, 0f).toDouble() else null
+        val tempMin = if (prefs.contains(KEY_TEMP_MIN)) prefs.getFloat(KEY_TEMP_MIN, 0f).toDouble() else null
+        val rainChance = if (prefs.contains(KEY_RAIN_CHANCE)) prefs.getInt(KEY_RAIN_CHANCE, 0) else null
+        val aqi = if (prefs.contains(KEY_AQI)) prefs.getInt(KEY_AQI, 0) else null
 
         return WeatherData(
             temperatureCelsius = temp,
@@ -66,7 +81,12 @@ class WeatherCache(context: Context) {
             locationName = location,
             timestampMillis = timestamp,
             source = source,
-            isStale = isStale
+            isStale = isStale,
+            isDay = isDay,
+            tempMaxCelsius = tempMax,
+            tempMinCelsius = tempMin,
+            precipitationProbability = rainChance,
+            airQualityIndex = aqi
         )
     }
 
@@ -78,10 +98,10 @@ class WeatherCache(context: Context) {
             relativeHumidity = 55,
             apparentTemperatureCelsius = 29.0,
             windSpeedKmh = 12.0,
-            locationName = "Local Weather",
-            timestampMillis = System.currentTimeMillis(),
+            locationName = "Location Pending",
+            timestampMillis = 0L,
             source = WeatherSource.CACHED,
-            isStale = false
+            isStale = true
         )
     }
 }

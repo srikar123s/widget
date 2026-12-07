@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crescent moon upper-left -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M12.5,8.2a4.5,4.5 0 0,1 -5.2,-5.2 5,5 0 1,0 5.2,5.2z" />
+    <!-- Cloud -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M18.5,14c0,-2.21 -1.79,-4 -4,-4 -0.55,0 -1.07,0.11 -1.55,0.32C12.19,8.93 10.74,8 9,8c-2.48,0 -4.5,2.02 -4.5,4.5 0,0.34 0.04,0.67 0.11,0.99C3.12,14.15 2,15.44 2,17c0,2.21 1.79,4 4,4h12.5c1.93,0 3.5,-1.57 3.5,-3.5 0,-1.82 -1.39,-3.32 -3.18,-3.48c-0.19,-0.01 -0.32,-0.02 -0.32,-0.02z" />
+</vector>

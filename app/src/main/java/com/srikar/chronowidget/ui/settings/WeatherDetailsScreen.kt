@@ -26,7 +26,9 @@ import com.srikar.chronowidget.weather.WeatherRepository
 import com.srikar.chronowidget.weather.XiaomiInvestigationReport
 import com.srikar.chronowidget.weather.XiaomiWeatherProvider
 import com.srikar.chronowidget.widget.WidgetUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -41,14 +43,20 @@ fun WeatherDetailsScreen(
     val coroutineScope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
 
-    // Run dynamic investigation of the installed Xiaomi Weather app
-    val xiaomiReport: XiaomiInvestigationReport = remember {
-        XiaomiWeatherProvider(context).performDetailedInvestigation()
+    // Run dynamic investigation of the installed Xiaomi Weather app off the main thread
+    val xiaomiReport by produceState<XiaomiInvestigationReport?>(initialValue = null, context) {
+        value = withContext(Dispatchers.IO) {
+            XiaomiWeatherProvider(context).performDetailedInvestigation()
+        }
     }
 
     val formattedTime = remember(weather.timestampMillis) {
-        val sdf = SimpleDateFormat("hh:mm:ss a, EEEE, dd MMMM yyyy", Locale.getDefault())
-        sdf.format(Date(weather.timestampMillis))
+        if (weather.timestampMillis <= 0L) {
+            "Pending"
+        } else {
+            val sdf = SimpleDateFormat("hh:mm:ss a, EEEE, dd MMMM yyyy", Locale.getDefault())
+            sdf.format(Date(weather.timestampMillis))
+        }
     }
 
     Scaffold(
@@ -165,8 +173,26 @@ fun WeatherDetailsScreen(
                 )
                 MetricCard(
                     modifier = Modifier.weight(1f),
-                    title = "WMO Code",
-                    value = "Code ${weather.weatherCode}"
+                    title = "Air Quality (AQI)",
+                    value = weather.airQualityIndex?.let { "$it (${weather.getAqiCategory()})" } ?: "N/A"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "High / Low",
+                    value = weather.getFormattedHighLow(prefs.isCelsius).ifBlank { "N/A" }
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "Rain Chance",
+                    value = weather.precipitationProbability?.let { "$it%" } ?: "N/A"
                 )
             }
 
@@ -197,11 +223,15 @@ fun WeatherDetailsScreen(
 
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (xiaomiReport.isAppInstalled) Color(0xFF0284C7).copy(alpha = 0.2f) else Color(0xFF374151)
+                            color = if (xiaomiReport?.isAppInstalled == true) Color(0xFF0284C7).copy(alpha = 0.2f) else Color(0xFF374151)
                         ) {
                             Text(
-                                text = if (xiaomiReport.isAppInstalled) "Installed" else "Not Detected",
-                                color = if (xiaomiReport.isAppInstalled) Color(0xFF38BDF8) else Color(0xFF9CA3AF),
+                                text = when {
+                                    xiaomiReport == null -> "Checking..."
+                                    xiaomiReport!!.isAppInstalled -> "Installed"
+                                    else -> "Not Detected"
+                                },
+                                color = if (xiaomiReport?.isAppInstalled == true) Color(0xFF38BDF8) else Color(0xFF9CA3AF),
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -210,14 +240,23 @@ fun WeatherDetailsScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    DiagnosticRow("Target Package", xiaomiReport.targetPackage)
-                    DiagnosticRow("Version Name", xiaomiReport.appVersionName ?: "N/A (Target: G-17.0.3.26)")
-                    DiagnosticRow("Provider Authority", xiaomiReport.providerAuthority)
-                    DiagnosticRow("Provider Found", if (xiaomiReport.isProviderFound) "Yes" else "No")
-                    DiagnosticRow("Exported Status", if (xiaomiReport.isProviderExported) "Exported (true)" else "Not Exported (false)")
-                    DiagnosticRow("Permission Required", xiaomiReport.readPermission ?: "Signature")
-                    DiagnosticRow("Test Query Result", xiaomiReport.queryTestResult)
-                    DiagnosticRow("Fallback Status", xiaomiReport.fallbackStatus, valueColor = Color(0xFF10B981))
+                    val report = xiaomiReport
+                    if (report == null) {
+                        Text(
+                            text = "Running provider diagnostics...",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        DiagnosticRow("Target Package", report.targetPackage)
+                        DiagnosticRow("Version Name", report.appVersionName ?: "N/A (Target: G-17.0.3.26)")
+                        DiagnosticRow("Provider Authority", report.providerAuthority)
+                        DiagnosticRow("Provider Found", if (report.isProviderFound) "Yes" else "No")
+                        DiagnosticRow("Exported Status", if (report.isProviderExported) "Exported (true)" else "Not Exported (false)")
+                        DiagnosticRow("Permission Required", report.readPermission ?: "Signature")
+                        DiagnosticRow("Test Query Result", report.queryTestResult)
+                        DiagnosticRow("Fallback Status", report.fallbackStatus, valueColor = Color(0xFF10B981))
+                    }
                 }
             }
 

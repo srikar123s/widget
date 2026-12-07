@@ -27,5 +27,6 @@ class ScreenLockTest {
         assertFalse("ChronoWidget must NOT request BIND_DEVICE_ADMIN", content.contains("android.permission.BIND_DEVICE_ADMIN"))
         assertFalse("ChronoWidget must NOT reference device_admin_policies", content.contains("device_admin_policies"))
         assertFalse("ChronoWidget must NOT reference screen_lock_widget_info", content.contains("screen_lock_widget_info"))
+        assertFalse("ChronoWidget must NOT reference com.srikar.screenlock", content.contains("com.srikar.screenlock"))
     }
 }

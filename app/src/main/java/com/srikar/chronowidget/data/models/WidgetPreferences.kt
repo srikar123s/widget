@@ -56,6 +56,12 @@ data class WidgetPreferences(
     val showIcon: Boolean = true,
     val showHumidity: Boolean = false,
     val showLocation: Boolean = true,
+    val showHighLow: Boolean = false,
+    val showRainChance: Boolean = false,
+    val showFeelsLike: Boolean = false,
+    val showWindSpeed: Boolean = false,
+    val showAqi: Boolean = false,
+    val useDayNightIcons: Boolean = true,
     val isCelsius: Boolean = true,
     val tempFontSizeSp: Int = 15,      // 10 to 28sp
     val conditionFontSizeSp: Int = 14, // 9 to 24sp
@@ -65,12 +71,20 @@ data class WidgetPreferences(
     val weatherSourcePreference: String = "AUTO", // AUTO, XIAOMI, OPEN_METEO
     val weatherRefreshIntervalMinutes: Int = 60, // 60 minutes battery-saving default
 
+    // 5b. Glanceable Extras & World Clock
+    val showNextAlarm: Boolean = false,
+    val showBattery: Boolean = false,
+    val showSecondTimezone: Boolean = false,
+    val secondTimezoneId: String = "UTC",
+    val secondTimezoneLabel: String = "UTC",
+
     // 6. Typography Controls
     val fontWeightName: String = "BOLD", // LIGHT, REGULAR, MEDIUM, SEMIBOLD, BOLD
     val isItalic: Boolean = false,
     val letterSpacingSp: Float = 0.0f, // 0.0 to 4.0sp
 
     // 7. Layout & Spacing Controls
+    val widgetLayoutStyle: String = "STACKED", // STACKED, SPLIT
     val horizontalAlignment: String = "CENTER", // CENTER, LEFT, RIGHT
     val verticalAlignment: String = "CENTER",   // CENTER, TOP, BOTTOM
     val alignment: String = horizontalAlignment,
@@ -88,7 +102,7 @@ data class WidgetPreferences(
     // 9. Tap Actions
     val timeTapAction: String = "CLOCK", // CLOCK, DASHBOARD, NONE
     val dateTapAction: String = "CALENDAR", // CALENDAR, DASHBOARD, NONE
-    val weatherTapAction: String = "XIAOMI_OR_SYSTEM", // XIAOMI_OR_SYSTEM, DETAILS, DASHBOARD, NONE
+    val weatherTapAction: String = "XIAOMI_OR_SYSTEM", // XIAOMI_OR_SYSTEM, DETAILS, DASHBOARD, REFRESH, NONE
 
     // 10. Location Preferences
     val useGpsLocation: Boolean = true,

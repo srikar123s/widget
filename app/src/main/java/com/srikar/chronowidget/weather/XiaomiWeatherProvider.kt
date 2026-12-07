@@ -77,6 +77,7 @@ class XiaomiWeatherProvider(private val context: Context) {
         }
 
         val targetPkg = foundPackage ?: "com.miui.weather2"
+        var matchedAuthority = "weather"
         var isProviderFound = false
         var isExported = false
         var readPermission: String? = null
@@ -86,6 +87,7 @@ class XiaomiWeatherProvider(private val context: Context) {
             try {
                 val providerInfo = pm.resolveContentProvider(auth, 0)
                 if (providerInfo != null) {
+                    matchedAuthority = auth
                     isProviderFound = true
                     isExported = providerInfo.exported
                     readPermission = providerInfo.readPermission
@@ -110,18 +112,22 @@ class XiaomiWeatherProvider(private val context: Context) {
                     null
                 )
                 if (cursor != null) {
+                    var hasRows = false
                     cursor.use { c ->
-                        fields.addAll(c.columnNames)
+                        if (fields.isEmpty()) {
+                            fields.addAll(c.columnNames)
+                        }
                         val rowCount = c.count
-                        queryResult = if (rowCount > 0) {
+                        if (rowCount > 0) {
+                            hasRows = true
                             cachedWorkingUri = uri
                             lastProbeFailedTimestamp = 0L
-                            "Success via $uri (${rowCount} row(s) returned)"
+                            queryResult = "Success via $uri (${rowCount} row(s) returned)"
                         } else {
-                            "Accessible via $uri, but cursor is empty (0 rows)"
+                            queryResult = "Accessible via $uri, but cursor is empty (0 rows)"
                         }
                     }
-                    break
+                    if (hasRows) break
                 }
             } catch (se: SecurityException) {
                 queryResult = "SecurityException: Permission denied (requires system signature/privilege)"
@@ -143,7 +149,7 @@ class XiaomiWeatherProvider(private val context: Context) {
             targetPackage = targetPkg,
             isAppInstalled = isInstalled,
             appVersionName = versionName,
-            providerAuthority = "weather",
+            providerAuthority = matchedAuthority,
             isProviderFound = isProviderFound,
             isProviderExported = isExported,
             readPermission = readPermission ?: "signatureOrSystem",
@@ -217,13 +223,14 @@ class XiaomiWeatherProvider(private val context: Context) {
 
                     val description = if (descCol != -1) c.getString(descCol) ?: "Partly Cloudy" else "Partly Cloudy"
                     val cityName = if (cityCol != -1) c.getString(cityCol) ?: "Current Location" else "Current Location"
-                    val humidity = if (humidityCol != -1) c.getInt(humidityCol) else 0
-                    val weatherCode = if (codeCol != -1) c.getInt(codeCol) else 2
+                    val humidity = if (humidityCol != -1) parseIntSafe(c.getString(humidityCol)) else 0
+                    val rawCode = if (codeCol != -1) parseIntSafe(c.getString(codeCol), defaultVal = 2) else 2
+                    val weatherCode = mapMiuiWeatherCodeToWmo(rawCode)
 
                     var isStale = false
                     var timestamp = System.currentTimeMillis()
                     if (timeCol != -1) {
-                        val rawTime = c.getLong(timeCol)
+                        val rawTime = parseTimestampSafe(c.getString(timeCol))
                         if (rawTime > 0) {
                             timestamp = if (rawTime < 2_000_000_000L) rawTime * 1000L else rawTime
                             val age = System.currentTimeMillis() - timestamp
@@ -275,7 +282,60 @@ class XiaomiWeatherProvider(private val context: Context) {
     }
 
     private fun parseTemperature(raw: String): Double? {
-        val clean = raw.replace("°C", "").replace("°F", "").replace("°", "").trim()
-        return clean.toDoubleOrNull()
+        return parseTemperatureStatic(raw)
+    }
+
+    private fun parseIntSafe(raw: String?, defaultVal: Int = 0): Int {
+        if (raw.isNullOrBlank()) return defaultVal
+        val digits = Regex("-?\\d+").find(raw)?.value ?: return defaultVal
+        return digits.toIntOrNull() ?: defaultVal
+    }
+
+    private fun parseTimestampSafe(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        return raw.trim().toLongOrNull() ?: 0L
+    }
+
+    object Mapper {
+        fun parseTemperature(raw: String): Double? = parseTemperatureStatic(raw)
+        fun mapMiuiWeatherCodeToWmo(miuiCode: Int): Int = mapMiuiCode(miuiCode)
     }
 }
+
+private fun parseTemperatureStatic(raw: String): Double? {
+    val trimmed = raw.trim()
+    val isFahrenheit = trimmed.contains("°F", ignoreCase = true) ||
+        trimmed.endsWith("F", ignoreCase = true)
+    val clean = trimmed
+        .replace("°C", "", ignoreCase = true)
+        .replace("°F", "", ignoreCase = true)
+        .replace("°", "")
+        .replace("C", "", ignoreCase = true)
+        .replace("F", "", ignoreCase = true)
+        .trim()
+    val value = clean.toDoubleOrNull() ?: return null
+    return if (isFahrenheit) (value - 32.0) * 5.0 / 9.0 else value
+}
+
+private fun mapMiuiCode(miuiCode: Int): Int {
+    return when (miuiCode) {
+        0 -> 0          // Clear / Sunny
+        1 -> 2          // Cloudy / Partly Cloudy
+        2 -> 3          // Overcast
+        3 -> 80         // Shower
+        4, 5, 6 -> 95   // Thundershower / Hail
+        7, 21 -> 61     // Light Rain
+        8, 22 -> 63     // Moderate Rain
+        9, 10, 11, 12, 23, 24, 25 -> 65 // Heavy Rain / Storm
+        13, 14, 26 -> 71 // Light Snow / Flurry
+        15, 27 -> 73    // Moderate Snow
+        16, 17, 28 -> 75 // Heavy Snow / Blizzard
+        18, 32, 49, 57, 58 -> 45 // Fog / Dense Fog
+        19 -> 66        // Freezing Rain
+        20, 29, 30, 31, 53, 54, 55, 56 -> 45 // Dust / Sand / Haze
+        45, 48, 51, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99 -> miuiCode
+        else -> 2
+    }
+}
+
+private fun mapMiuiWeatherCodeToWmo(miuiCode: Int): Int = mapMiuiCode(miuiCode)

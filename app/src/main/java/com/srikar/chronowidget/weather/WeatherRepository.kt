@@ -54,11 +54,15 @@ class WeatherRepository(
     private val repositoryScope = CoroutineScope(Dispatchers.IO)
 
     init {
-        // Load initial weather and location in background
+        // Load initial weather and location in background and push to widgets
         repositoryScope.launch {
-            refreshWeather(false)
+            refreshWeather(triggerWidgetUpdate = true)
         }
     }
+
+    @Volatile
+    var lastLiveFetchSucceeded: Boolean = false
+        private set
 
     /**
      * Executes the location-based weather flow:
@@ -84,12 +88,14 @@ class WeatherRepository(
         Log.d(TAG, "Fetching weather for city: ${locResult.cityName} (${locResult.latitude}, ${locResult.longitude})")
 
         // 4 & 5: Fetch weather for exact coordinates using AUTO source (Xiaomi -> Open-Meteo -> Cache)
-        val freshWeather = sourceManager.resolveWeather(
+        val resolution = sourceManager.resolveWeatherWithStatus(
             sourcePreference = prefs.weatherSourcePreference,
             latitude = locResult.latitude,
             longitude = locResult.longitude,
             cityName = locResult.cityName
         )
+        lastLiveFetchSucceeded = resolution.isLiveFetchSuccess
+        val freshWeather = resolution.data
 
         _weatherState.value = freshWeather
 

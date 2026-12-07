@@ -49,4 +49,20 @@ class WidgetPreferencesTest {
         assertEquals("#FFFFFF", transparentPreset.timeText)
         assertEquals("#E0E0E0", transparentPreset.dateText)
     }
+
+    @Test
+    fun testOptionalExtrasAndLayoutDefaults() {
+        val prefs = WidgetPreferences()
+        assertEquals("STACKED", prefs.widgetLayoutStyle)
+        assertEquals(true, prefs.useDayNightIcons)
+        assertEquals(false, prefs.showHighLow)
+        assertEquals(false, prefs.showRainChance)
+        assertEquals(false, prefs.showFeelsLike)
+        assertEquals(false, prefs.showWindSpeed)
+        assertEquals(false, prefs.showAqi)
+        assertEquals(false, prefs.showNextAlarm)
+        assertEquals(false, prefs.showBattery)
+        assertEquals(false, prefs.showSecondTimezone)
+        assertEquals("UTC", prefs.secondTimezoneId)
+    }
 }

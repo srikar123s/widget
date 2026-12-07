@@ -1,8 +1,5 @@
 package com.srikar.chronowidget.ui.dashboard
 
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.*
@@ -30,9 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.srikar.chronowidget.data.models.WidgetPreferences
 import com.srikar.chronowidget.location.CityPreset
 import com.srikar.chronowidget.location.LocationHelper
@@ -40,6 +32,7 @@ import com.srikar.chronowidget.location.LocationPermissionStatus
 import com.srikar.chronowidget.location.LocationResult
 import com.srikar.chronowidget.location.LocationSourceType
 import com.srikar.chronowidget.ui.preview.WidgetLivePreview
+import com.srikar.chronowidget.weather.OpenMeteoWeatherProvider
 import com.srikar.chronowidget.weather.WeatherData
 import com.srikar.chronowidget.weather.WeatherRepository
 import kotlinx.coroutines.launch
@@ -56,6 +49,7 @@ fun DashboardScreen(
     onOpenAppSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onSelectCity: (cityName: String, lat: Double, lon: Double) -> Unit,
+    onEnableAutoLocation: () -> Unit,
     onNavigateToCustomization: () -> Unit,
     onNavigateToWeatherDetails: () -> Unit,
     onNavigateToAbout: () -> Unit
@@ -65,31 +59,17 @@ fun DashboardScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var showCustomCityDialog by remember { mutableStateOf(false) }
 
-    // Check if standalone Screen Lock app is installed
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var isStandaloneScreenLockInstalled by remember {
-        mutableStateOf(checkStandaloneScreenLockInstalled(context))
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isStandaloneScreenLockInstalled = checkStandaloneScreenLockInstalled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
     val permissionStatus = remember(location) {
         LocationHelper.checkPermission(context)
     }
 
     val formattedUpdateTime = remember(weather.timestampMillis) {
-        val sdf = SimpleDateFormat("hh:mm:ss a, dd MMM", Locale.getDefault())
-        sdf.format(Date(weather.timestampMillis))
+        if (weather.timestampMillis <= 0L) {
+            "Pending"
+        } else {
+            val sdf = SimpleDateFormat("hh:mm:ss a, dd MMM", Locale.getDefault())
+            sdf.format(Date(weather.timestampMillis))
+        }
     }
 
     val formattedLocationTime = remember(location.timestampMillis) {
@@ -322,16 +302,18 @@ fun DashboardScreen(
                             )
                         }
 
-                        // Permission status chip
-                        val statusText = when (permissionStatus) {
-                            LocationPermissionStatus.GRANTED_FINE -> "Precise Location"
-                            LocationPermissionStatus.GRANTED_COARSE -> "Approximate"
-                            LocationPermissionStatus.DENIED -> "Permission Denied"
+                        // Permission / mode status chip
+                        val statusText = when {
+                            !prefs.useGpsLocation -> "Manual City"
+                            permissionStatus == LocationPermissionStatus.GRANTED_FINE -> "Precise Location"
+                            permissionStatus == LocationPermissionStatus.GRANTED_COARSE -> "Approximate"
+                            else -> "Permission Denied"
                         }
-                        val statusColor = when (permissionStatus) {
-                            LocationPermissionStatus.GRANTED_FINE -> Color(0xFF10B981)
-                            LocationPermissionStatus.GRANTED_COARSE -> Color(0xFF38BDF8)
-                            LocationPermissionStatus.DENIED -> Color(0xFFF59E0B)
+                        val statusColor = when {
+                            !prefs.useGpsLocation -> Color(0xFF38BDF8)
+                            permissionStatus == LocationPermissionStatus.GRANTED_FINE -> Color(0xFF10B981)
+                            permissionStatus == LocationPermissionStatus.GRANTED_COARSE -> Color(0xFF38BDF8)
+                            else -> Color(0xFFF59E0B)
                         }
 
                         Surface(
@@ -369,8 +351,8 @@ fun DashboardScreen(
                                 coroutineScope.launch {
                                     isRefreshing = true
                                     try {
-                                        WeatherRepository.getInstance(context).refreshWeather(triggerWidgetUpdate = true)
-                                        Toast.makeText(context, "Location refreshed: ${location.cityName}", Toast.LENGTH_SHORT).show()
+                                        val updated = WeatherRepository.getInstance(context).refreshWeather(triggerWidgetUpdate = true)
+                                        Toast.makeText(context, "Location refreshed: ${updated.locationName}", Toast.LENGTH_SHORT).show()
                                     } finally {
                                         isRefreshing = false
                                     }
@@ -383,13 +365,24 @@ fun DashboardScreen(
                             Text("Refresh Location", fontSize = 11.sp)
                         }
 
-                        OutlinedButton(
-                            onClick = onOpenLocationSettings,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
-                        ) {
-                            Text("System GPS Settings", fontSize = 11.sp)
+                        if (!prefs.useGpsLocation && permissionStatus != LocationPermissionStatus.DENIED) {
+                            OutlinedButton(
+                                onClick = onEnableAutoLocation,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF10B981))
+                            ) {
+                                Text("Use Auto GPS", fontSize = 11.sp)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onOpenLocationSettings,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
+                            ) {
+                                Text("System GPS Settings", fontSize = 11.sp)
+                            }
                         }
                     }
 
@@ -507,139 +500,7 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 6. DEDICATED SCREEN LOCK WIDGET (1×1) CARD — Delegates to standalone Screen Lock app
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(16.dp)),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF131823)
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFF808080),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Screen Lock (Dock Icon & 1×1 Widget)",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                        }
-
-                        val statusText = if (isStandaloneScreenLockInstalled) "App Installed" else "Install Required"
-                        val statusColor = if (isStandaloneScreenLockInstalled) Color(0xFF10B981) else Color(0xFFF59E0B)
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = statusColor.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = statusText,
-                                color = statusColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "1-tap screen lock via the standalone 'Screen Lock' app (AccessibilityService). Works on POCO/HyperOS with fingerprint/face unlock preserved.",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    if (!isStandaloneScreenLockInstalled) {
-                        Button(
-                            onClick = {
-                                val installedNow = checkStandaloneScreenLockInstalled(context)
-                                isStandaloneScreenLockInstalled = installedNow
-                                val message = if (installedNow) {
-                                    "Screen Lock detected!"
-                                } else {
-                                    "Install standalone screenlock-functional-release.apk first."
-                                }
-                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check Screen Lock APK", fontWeight = FontWeight.SemiBold)
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    try {
-                                        val intent = context.packageManager.getLaunchIntentForPackage("com.srikar.screenlock")
-                                            ?: Intent(Intent.ACTION_MAIN).apply {
-                                                setComponent(android.content.ComponentName("com.srikar.screenlock", "com.srikar.screenlock.MainActivity"))
-                                            }
-                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                        context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Could not launch app: ${e.message}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(imageVector = Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Test Lock", fontWeight = FontWeight.SemiBold)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    try {
-                                        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.parse("package:com.srikar.screenlock")
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Could not open settings: ${e.message}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF90CAF9))
-                            ) {
-                                Text("App Settings", fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 7. ADD WIDGET INSTRUCTIONS CARD
+            // 6. ADD WIDGET INSTRUCTIONS CARD
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -686,17 +547,82 @@ fun DashboardScreen(
         }
     }
 
-    // Custom City Input Dialog
+    // Custom City Input & Search Dialog
     if (showCustomCityDialog) {
+        var searchQuery by remember { mutableStateOf("") }
+        var searchResults by remember { mutableStateOf<List<CityPreset>>(emptyList()) }
+        var isSearching by remember { mutableStateOf(false) }
         var inputCity by remember { mutableStateOf(prefs.manualCityName) }
         var inputLat by remember { mutableStateOf(prefs.manualLatitude.toString()) }
         var inputLon by remember { mutableStateOf(prefs.manualLongitude.toString()) }
 
         AlertDialog(
             onDismissRequest = { showCustomCityDialog = false },
-            title = { Text("Set Custom City Coordinates", color = Color.White) },
+            title = { Text("Search or Set Custom City", color = Color.White) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Search city name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    isSearching = true
+                                    try {
+                                        searchResults = OpenMeteoWeatherProvider().searchCities(searchQuery)
+                                    } finally {
+                                        isSearching = false
+                                    }
+                                }
+                            },
+                            enabled = !isSearching && searchQuery.trim().length >= 2,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(if (isSearching) "..." else "Find", fontSize = 12.sp)
+                        }
+                    }
+
+                    if (searchResults.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            searchResults.forEach { result ->
+                                Surface(
+                                    color = Color(0xFF0F172A),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onSelectCity(result.cityName, result.latitude, result.longitude)
+                                            showCustomCityDialog = false
+                                        }
+                                ) {
+                                    Text(
+                                        text = if (result.country.isNotBlank()) "${result.cityName} (${result.country})" else result.cityName,
+                                        color = Color(0xFF38BDF8),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFF334155))
+
                     OutlinedTextField(
                         value = inputCity,
                         onValueChange = { inputCity = it },
@@ -739,15 +665,6 @@ fun DashboardScreen(
             },
             containerColor = Color(0xFF1A2234)
         )
-    }
-}
-
-private fun checkStandaloneScreenLockInstalled(context: android.content.Context): Boolean {
-    return try {
-        context.packageManager.getPackageInfo("com.srikar.screenlock", android.content.pm.PackageManager.GET_ACTIVITIES)
-        true
-    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-        false
     }
 }
 

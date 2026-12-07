@@ -59,12 +59,25 @@ class WeatherWorker(
     override suspend fun doWork(): Result {
         Log.d(TAG, "Executing deferred background weather refresh...")
         return try {
+            val prefs = com.srikar.chronowidget.data.preferences.PreferencesManager(applicationContext)
+                .getPreferencesSnapshot()
+            if (prefs.weatherRefreshIntervalMinutes <= 0) {
+                WorkManager.getInstance(applicationContext).cancelUniqueWork(WORK_NAME)
+                Log.d(TAG, "Manual mode active; cancelled periodic work")
+                return Result.success()
+            }
+
             val repository = WeatherRepository.getInstance(applicationContext)
             repository.refreshWeather(triggerWidgetUpdate = true)
-            Result.success()
+            if (!repository.lastLiveFetchSucceeded && runAttemptCount < 3) {
+                Log.w(TAG, "Live weather fetch failed (attempt ${runAttemptCount + 1}); scheduling retry")
+                Result.retry()
+            } else {
+                Result.success()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error during background weather update: ${e.message}")
-            Result.retry()
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
 }

@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var preferencesManager: PreferencesManager
     private lateinit var weatherRepository: WeatherRepository
+    private var pendingDestination by mutableStateOf<String?>(null)
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
         weatherRepository = WeatherRepository.getInstance(this)
 
         val initialDestination = parseIntentDestination(intent)
+        pendingDestination = null
 
         setContent {
             ChronoWidgetTheme {
@@ -68,6 +70,13 @@ class MainActivity : ComponentActivity() {
                     val location by weatherRepository.locationState.collectAsState()
 
                     var currentScreen by remember { mutableStateOf(initialDestination) }
+
+                    LaunchedEffect(pendingDestination) {
+                        pendingDestination?.let { dest ->
+                            currentScreen = dest
+                            pendingDestination = null
+                        }
+                    }
 
                     Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
                         when (screen) {
@@ -86,6 +95,13 @@ class MainActivity : ComponentActivity() {
                                             manualLatitude = lat,
                                             manualLongitude = lon
                                         )
+                                        preferencesManager.updatePreferences(updated)
+                                        weatherRepository.refreshWeather(triggerWidgetUpdate = true)
+                                    }
+                                },
+                                onEnableAutoLocation = {
+                                    lifecycleScope.launch {
+                                        val updated = prefs.copy(useGpsLocation = true)
                                         preferencesManager.updatePreferences(updated)
                                         weatherRepository.refreshWeather(triggerWidgetUpdate = true)
                                     }
@@ -120,6 +136,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        pendingDestination = parseIntentDestination(intent)
     }
 
     private fun parseIntentDestination(intent: Intent?): String {

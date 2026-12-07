@@ -33,6 +33,7 @@ import com.srikar.chronowidget.data.models.ColorPalettes
 import com.srikar.chronowidget.data.models.WidgetPreferences
 import com.srikar.chronowidget.datetime.DateTimeUtils
 import com.srikar.chronowidget.weather.WeatherData
+import com.srikar.chronowidget.widget.WidgetExtrasHelper
 import com.srikar.chronowidget.widget.WidgetUpdater
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -46,7 +47,8 @@ fun WidgetLivePreview(
     weather: WeatherData,
     modifier: Modifier = Modifier,
     enableInteractions: Boolean = true,
-    showWallpaperPicker: Boolean = true
+    showWallpaperPicker: Boolean = true,
+    compact: Boolean = false
 ) {
     val context = LocalContext.current
 
@@ -146,53 +148,55 @@ fun WidgetLivePreview(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(if (compact) 14.dp else 20.dp))
             .background(Color(0xFF0A0D14))
-            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(20.dp))
-            .padding(14.dp)
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(if (compact) 14.dp else 20.dp))
+            .padding(if (compact) 10.dp else 14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Live Widget Preview (4×2)",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            )
+        if (!compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Live Widget Preview (4×2)",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
 
-            if (isTransparent) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF10B981).copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "100% Transparent",
-                        color = Color(0xFF34D399),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF38BDF8).copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = "${(prefs.backgroundOpacity * 100).toInt()}% Opacity",
-                        color = Color(0xFF38BDF8),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                if (isTransparent) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF10B981).copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "100% Transparent",
+                            color = Color(0xFF34D399),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF38BDF8).copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "${(prefs.backgroundOpacity * 100).toInt()}% Opacity",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+        }
 
         // Wallpaper Simulator Box
         val wallpaperModifier = when (selectedWallpaper) {
@@ -215,11 +219,11 @@ fun WidgetLivePreview(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 150.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .heightIn(min = if (compact) 110.dp else 150.dp)
+                .clip(RoundedCornerShape(if (compact) 12.dp else 16.dp))
                 .then(wallpaperModifier)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-                .padding(vertical = 12.dp, horizontal = 12.dp),
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(if (compact) 12.dp else 16.dp))
+                .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             // Widget Frame (no container/border when transparent)
@@ -298,9 +302,12 @@ fun WidgetLivePreview(
                         Spacer(modifier = Modifier.height(prefs.timeToDateSpacingDp.dp))
                     }
 
-                    // 2. DATE SECTION (Granular Weekday, Day, Month & Year)
+                    // 2. DATE SECTION (Granular Weekday, Day, Month & Year, or Preset/Custom)
                     val today = LocalDate.now()
                     val hasDateElements = prefs.showWeekday || prefs.showDate || prefs.showMonth || prefs.showYear
+                    val useSingleDateFormat = prefs.customDateFormat.isNotBlank() ||
+                        (prefs.dateFormatPreset != "EEEE, dd MMMM yyyy" &&
+                            prefs.showWeekday && prefs.showDate && prefs.showMonth && prefs.showYear)
 
                     if (hasDateElements) {
                         Row(
@@ -317,24 +324,9 @@ fun WidgetLivePreview(
                                 else -> Arrangement.Center
                             }
                         ) {
-                            if (prefs.showWeekday) {
+                            if (useSingleDateFormat) {
                                 Text(
-                                    text = DateTimeUtils.getWeekday(today),
-                                    style = TextStyle(
-                                        color = weekdayColor,
-                                        fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
-                                        fontWeight = fontWeight,
-                                        fontStyle = fontStyle,
-                                        letterSpacing = letterSpacing,
-                                        textAlign = textAlign,
-                                        shadow = textShadow
-                                    )
-                                )
-                            }
-
-                            if (prefs.showDate) {
-                                Text(
-                                    text = DateTimeUtils.getDay(today),
+                                    text = DateTimeUtils.getFormattedDate(prefs, today),
                                     style = TextStyle(
                                         color = dateDayColor,
                                         fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
@@ -345,21 +337,51 @@ fun WidgetLivePreview(
                                         shadow = textShadow
                                     )
                                 )
-                            }
-
-                            if (prefs.showMonth || prefs.showYear) {
-                                Text(
-                                    text = DateTimeUtils.getMonthAndYear(prefs.showMonth, prefs.showYear, today),
-                                    style = TextStyle(
-                                        color = monthYearColor,
-                                        fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
-                                        fontWeight = fontWeight,
-                                        fontStyle = fontStyle,
-                                        letterSpacing = letterSpacing,
-                                        textAlign = textAlign,
-                                        shadow = textShadow
+                            } else {
+                                if (prefs.showWeekday) {
+                                    Text(
+                                        text = DateTimeUtils.getWeekday(today),
+                                        style = TextStyle(
+                                            color = weekdayColor,
+                                            fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
+                                            fontWeight = fontWeight,
+                                            fontStyle = fontStyle,
+                                            letterSpacing = letterSpacing,
+                                            textAlign = textAlign,
+                                            shadow = textShadow
+                                        )
                                     )
-                                )
+                                }
+
+                                if (prefs.showDate) {
+                                    Text(
+                                        text = DateTimeUtils.getDay(today),
+                                        style = TextStyle(
+                                            color = dateDayColor,
+                                            fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
+                                            fontWeight = fontWeight,
+                                            fontStyle = fontStyle,
+                                            letterSpacing = letterSpacing,
+                                            textAlign = textAlign,
+                                            shadow = textShadow
+                                        )
+                                    )
+                                }
+
+                                if (prefs.showMonth || prefs.showYear) {
+                                    Text(
+                                        text = DateTimeUtils.getMonthAndYear(prefs.showMonth, prefs.showYear, today),
+                                        style = TextStyle(
+                                            color = monthYearColor,
+                                            fontSize = prefs.dateFontSizeSp.coerceIn(10, 28).sp,
+                                            fontWeight = fontWeight,
+                                            fontStyle = fontStyle,
+                                            letterSpacing = letterSpacing,
+                                            textAlign = textAlign,
+                                            shadow = textShadow
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -386,7 +408,8 @@ fun WidgetLivePreview(
                             }
                         ) {
                             if (prefs.showIcon) {
-                                val iconRes = WidgetUpdater.getWeatherIconRes(weather.weatherCode)
+                                val effectiveIsDay = if (prefs.useDayNightIcons) weather.isDay else true
+                                val iconRes = WidgetUpdater.getWeatherIconRes(weather.weatherCode, effectiveIsDay)
                                 val iconTint = if (prefs.weatherIconColorHex.isNotBlank()) {
                                     resolveColor(prefs.weatherIconColorHex, Color.Unspecified)
                                 } else {
@@ -445,21 +468,55 @@ fun WidgetLivePreview(
                                     )
                                 )
                             }
-
-                            if (prefs.showHumidity && weather.relativeHumidity > 0) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "(${weather.getFormattedHumidity()})",
-                                    style = TextStyle(
-                                        color = conditionColor.copy(alpha = 0.7f),
-                                        fontSize = (prefs.conditionFontSizeSp - 2).coerceAtLeast(9).sp,
-                                        fontWeight = fontWeight,
-                                        fontStyle = fontStyle,
-                                        shadow = textShadow
-                                    )
-                                )
-                            }
                         }
+                    }
+                    // 4. GLANCEABLE EXTRAS & WORLD CLOCK
+                    val extrasText = WidgetExtrasHelper.buildExtrasLine(context, prefs, weather)
+                    if (extrasText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = extrasText,
+                            style = TextStyle(
+                                color = conditionColor.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = fontWeight,
+                                fontStyle = fontStyle,
+                                textAlign = textAlign,
+                                shadow = textShadow
+                            ),
+                            maxLines = 2
+                        )
+                    }
+
+                    if (prefs.showSecondTimezone && prefs.secondTimezoneId.isNotBlank()) {
+                        val secondTime = WidgetExtrasHelper.getFormattedSecondTimezone(
+                            prefs.secondTimezoneId,
+                            prefs.is24Hour
+                        )
+                        if (secondTime.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${prefs.secondTimezoneLabel.ifBlank { prefs.secondTimezoneId }} $secondTime",
+                                style = TextStyle(
+                                    color = cityColor.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    fontWeight = fontWeight,
+                                    fontStyle = fontStyle,
+                                    textAlign = textAlign,
+                                    shadow = textShadow
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (prefs.widgetLayoutStyle.equals("SPLIT", ignoreCase = true)) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Split 2-Column Layout active on Home Screen",
+                            color = Color(0xFF38BDF8).copy(alpha = 0.8f),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
@@ -467,18 +524,20 @@ fun WidgetLivePreview(
 
         // Test Transparency Wallpaper Picker
         if (showWallpaperPicker) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (compact) 6.dp else 10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "Preview On:",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                if (!compact) {
+                    Text(
+                        text = "Preview On:",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
                 listOf(
                     "DARK" to "Dark",
                     "LIGHT" to "Light",
@@ -489,7 +548,7 @@ fun WidgetLivePreview(
                     FilterChip(
                         selected = selectedWallpaper == key,
                         onClick = { selectedWallpaper = key },
-                        label = { Text(label, fontSize = 11.sp) },
+                        label = { Text(label, fontSize = 10.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF0284C7),
                             selectedLabelColor = Color.White
