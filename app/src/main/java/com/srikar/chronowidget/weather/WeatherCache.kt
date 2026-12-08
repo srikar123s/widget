@@ -2,6 +2,8 @@ package com.srikar.chronowidget.weather
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.srikar.chronowidget.location.LocationResult
+import com.srikar.chronowidget.location.LocationSourceType
 
 class WeatherCache(context: Context) {
 
@@ -22,6 +24,49 @@ class WeatherCache(context: Context) {
         private const val KEY_TEMP_MIN = "key_temp_min"
         private const val KEY_RAIN_CHANCE = "key_rain_chance"
         private const val KEY_AQI = "key_aqi"
+
+        private const val KEY_LAST_LOC_LAT = "key_last_loc_lat"
+        private const val KEY_LAST_LOC_LON = "key_last_loc_lon"
+        private const val KEY_LAST_LOC_CITY = "key_last_loc_city"
+        private const val KEY_LAST_LOC_TIME = "key_last_loc_time"
+    }
+
+    fun saveLastAutoLocation(location: LocationResult) {
+        if (location.sourceType == LocationSourceType.MANUAL) return
+        val city = location.cityName.trim()
+        if (city.isBlank() || isPlaceholderCityName(city)) return
+        prefs.edit().apply {
+            putString(KEY_LAST_LOC_LAT, location.latitude.toString())
+            putString(KEY_LAST_LOC_LON, location.longitude.toString())
+            putString(KEY_LAST_LOC_CITY, city)
+            putLong(KEY_LAST_LOC_TIME, location.timestampMillis)
+            apply()
+        }
+    }
+
+    fun getLastAutoLocation(): LocationResult? {
+        val lat = prefs.getString(KEY_LAST_LOC_LAT, null)?.toDoubleOrNull() ?: return null
+        val lon = prefs.getString(KEY_LAST_LOC_LON, null)?.toDoubleOrNull() ?: return null
+        val city = prefs.getString(KEY_LAST_LOC_CITY, null)?.trim() ?: return null
+        if (city.isBlank() || isPlaceholderCityName(city)) return null
+        val time = prefs.getLong(KEY_LAST_LOC_TIME, 0L)
+        return LocationResult(
+            latitude = lat,
+            longitude = lon,
+            cityName = city,
+            sourceType = LocationSourceType.PASSIVE,
+            isApproximate = false,
+            timestampMillis = time
+        )
+    }
+
+    private fun isPlaceholderCityName(name: String): Boolean {
+        return name.equals("Auto Location", ignoreCase = true) ||
+            name.equals("Current Location", ignoreCase = true) ||
+            name.equals("Current City", ignoreCase = true) ||
+            name.equals("Location Pending", ignoreCase = true) ||
+            name.equals("Local Area", ignoreCase = true) ||
+            name.equals("Local Weather", ignoreCase = true)
     }
 
     fun saveWeather(data: WeatherData) {

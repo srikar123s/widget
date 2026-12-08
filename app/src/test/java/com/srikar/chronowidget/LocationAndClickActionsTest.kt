@@ -105,4 +105,14 @@ class LocationAndClickActionsTest {
         assertTrue(uris.contains("content://weather/weather"))
         assertTrue(uris.any { it.contains("com.miui.weather2.provider") })
     }
+
+    @Test
+    fun testPlaceholderCityDetection() {
+        assertTrue(LocationHelper.isPlaceholderCity("Auto Location"))
+        assertTrue(LocationHelper.isPlaceholderCity("Current Location"))
+        assertTrue(LocationHelper.isPlaceholderCity("Location Pending"))
+        assertTrue(LocationHelper.isPlaceholderCity(""))
+        org.junit.Assert.assertFalse(LocationHelper.isPlaceholderCity("Vellore"))
+        org.junit.Assert.assertFalse(LocationHelper.isPlaceholderCity("Bangalore"))
+    }
 }

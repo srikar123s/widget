@@ -39,9 +39,9 @@ class WeatherRepository(
     )
     val weatherState: StateFlow<WeatherData> = _weatherState.asStateFlow()
 
-    private var _lastLocation: LocationResult? = null
+    private var _lastLocation: LocationResult? = cache.getLastAutoLocation()
     private val _locationState = MutableStateFlow(
-        LocationResult(
+        _lastLocation ?: LocationResult(
             latitude = 12.9716,
             longitude = 77.5946,
             cityName = "Bangalore",
@@ -76,13 +76,19 @@ class WeatherRepository(
     suspend fun refreshWeather(triggerWidgetUpdate: Boolean = true): WeatherData {
         val prefs = preferencesManager.getPreferencesSnapshot()
 
-        // 1 & 2 & 3: Resolve location and actual city name
+        // 1 & 2 & 3: Resolve location and actual city name (falling back to persisted last auto-location across process restarts)
+        val cachedAuto = _lastLocation ?: cache.getLastAutoLocation()
         val locResult = LocationHelper.resolveLocationAndCity(
             context = context,
             prefs = prefs,
-            cachedResult = _lastLocation
+            cachedResult = cachedAuto
         )
-        _lastLocation = locResult
+        if (locResult.sourceType != LocationSourceType.MANUAL && !LocationHelper.isPlaceholderCity(locResult.cityName)) {
+            _lastLocation = locResult
+            cache.saveLastAutoLocation(locResult)
+        } else if (_lastLocation == null) {
+            _lastLocation = locResult
+        }
         _locationState.value = locResult
 
         Log.d(TAG, "Fetching weather for city: ${locResult.cityName} (${locResult.latitude}, ${locResult.longitude})")

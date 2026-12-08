@@ -213,7 +213,9 @@ class PreferencesManager(private val context: Context) {
                 useGpsLocation = prefs[PreferencesKeys.USE_GPS_LOCATION] ?: true,
                 manualLatitude = prefs[PreferencesKeys.MANUAL_LATITUDE] ?: 12.9716,
                 manualLongitude = prefs[PreferencesKeys.MANUAL_LONGITUDE] ?: 77.5946,
-                manualCityName = prefs[PreferencesKeys.MANUAL_CITY_NAME] ?: "Bangalore",
+                manualCityName = (prefs[PreferencesKeys.MANUAL_CITY_NAME] ?: "Bangalore").let { saved ->
+                    if (saved.equals("Auto Location", ignoreCase = true) || saved.isBlank()) "Bangalore" else saved
+                },
 
                 recentColorsCsv = prefs[PreferencesKeys.RECENT_COLORS] ?: "#FFFFFF,#000000,#E2E8F0,#424242,#38BDF8,#F59E0B",
                 customPresetsJson = prefs[PreferencesKeys.CUSTOM_PRESETS] ?: "[]"

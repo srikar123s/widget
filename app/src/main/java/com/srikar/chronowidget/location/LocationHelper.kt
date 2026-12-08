@@ -113,12 +113,21 @@ object LocationHelper {
         val (location, sourceType) = getDeviceLocation(context)
 
         if (location == null) {
-            // Location could not be resolved from sensors; fallback to manual city
+            // In background (e.g. WorkManager), Android/HyperOS may block location sensors.
+            // Prefer the last persisted real auto-detected city over manual fallback.
+            if (cachedResult != null &&
+                cachedResult.sourceType != LocationSourceType.MANUAL &&
+                !isPlaceholderCity(cachedResult.cityName)
+            ) {
+                Log.w(TAG, "No fresh device location in background; reusing last known city: ${cachedResult.cityName}")
+                return@withContext cachedResult
+            }
+
             Log.w(TAG, "No device location available; falling back to manual city: ${prefs.manualCityName}")
             return@withContext LocationResult(
                 latitude = prefs.manualLatitude,
                 longitude = prefs.manualLongitude,
-                cityName = prefs.manualCityName.ifBlank { "Bangalore" },
+                cityName = prefs.manualCityName.takeUnless { isPlaceholderCity(it) } ?: "Bangalore",
                 sourceType = LocationSourceType.MANUAL,
                 isApproximate = false,
                 timestampMillis = System.currentTimeMillis()
@@ -131,8 +140,7 @@ object LocationHelper {
         // 2. Check significant movement threshold before hitting Geocoder
         if (cachedResult != null &&
             cachedResult.sourceType != LocationSourceType.MANUAL &&
-            cachedResult.cityName.isNotBlank() &&
-            cachedResult.cityName != "Local Area"
+            !isPlaceholderCity(cachedResult.cityName)
         ) {
             val results = FloatArray(1)
             Location.distanceBetween(
@@ -156,12 +164,10 @@ object LocationHelper {
             }
         }
 
-        // 3. Reverse Geocode to obtain real city / locality name (never fall back to a different manual city name)
+        // 3. Reverse Geocode to obtain real city / locality name (never fall back to placeholder or unrelated manual city)
         val geocodeFallback = if (cachedResult != null &&
             cachedResult.sourceType != LocationSourceType.MANUAL &&
-            cachedResult.cityName.isNotBlank() &&
-            cachedResult.cityName != "Current Location" &&
-            cachedResult.cityName != "Location Pending"
+            !isPlaceholderCity(cachedResult.cityName)
         ) {
             val dist = FloatArray(1)
             Location.distanceBetween(
@@ -283,6 +289,17 @@ object LocationHelper {
                 } catch (_: Exception) {}
             }
         }
+
+    fun isPlaceholderCity(name: String?): Boolean {
+        val trimmed = name?.trim().orEmpty()
+        return trimmed.isBlank() ||
+            trimmed.equals("Auto Location", ignoreCase = true) ||
+            trimmed.equals("Current Location", ignoreCase = true) ||
+            trimmed.equals("Current City", ignoreCase = true) ||
+            trimmed.equals("Location Pending", ignoreCase = true) ||
+            trimmed.equals("Local Area", ignoreCase = true) ||
+            trimmed.equals("Local Weather", ignoreCase = true)
+    }
 
     private fun isLocationRecent(location: Location): Boolean {
         // Considered recent if under 3 hours old
